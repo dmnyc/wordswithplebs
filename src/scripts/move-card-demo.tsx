@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { ZapNudgeModal } from "../components/ZapNudgeModal";
 import { buildTurnShareText } from "../utils/turnShareText";
 import type { BoardTile } from "../types/game";
+import { CanvasBlockedError, type ImageStatus } from "../utils/canvasReadback";
 import {
   renderMoveCard,
   renderChallengeCard,
@@ -322,16 +323,35 @@ export default function MoveCardDemo() {
   return q.get("bonus") === "1" ? <BonusCompare /> : <MoveCards />;
 }
 
+// ?demo=movecard&fakecanvas=1 acts like a fingerprinting blocker: canvas reads
+// return noise, so the real check in canvasReadback.ts has to catch it.
+if (new URLSearchParams(window.location.search).get("fakecanvas") === "1") {
+  const proto = CanvasRenderingContext2D.prototype;
+  proto.getImageData = function (_sx: number, _sy: number, sw: number, sh: number) {
+    const data = new Uint8ClampedArray(sw * sh * 4);
+    for (let i = 0; i < data.length; i++) data[i] = Math.floor(Math.random() * 256);
+    return new ImageData(data, sw, sh);
+  };
+}
+
 function MoveCards() {
   const [urls, setUrls] = useState<string[]>([]);
+  const [status, setStatus] = useState<ImageStatus>("drawing");
   const [editorOpen, setEditorOpen] = useState(
     () => new URLSearchParams(window.location.search).get("editor") === "1",
   );
   useEffect(() => {
     let live = true;
-    Promise.all(SAMPLES.map((s) => renderMoveCard(s))).then((blobs) => {
-      if (live) setUrls(blobs.map((b) => URL.createObjectURL(b)));
-    });
+    Promise.all(SAMPLES.map((s) => renderMoveCard(s)))
+      .then((blobs) => {
+        if (!live) return;
+        setUrls(blobs.map((b) => URL.createObjectURL(b)));
+        setStatus("ready");
+      })
+      .catch((err) => {
+        console.warn("Move cards not drawn:", err);
+        if (live) setStatus(err instanceof CanvasBlockedError ? "blocked" : "failed");
+      });
     return () => {
       live = false;
     };
@@ -339,6 +359,7 @@ function MoveCards() {
   return (
     <div style={{ padding: 24, display: "grid", gap: 24, color: "#ccc" }}>
       <h1 style={{ color: "#ffcc00", margin: 0 }}>Move card demo</h1>
+      {status === "blocked" && <p>Canvas reads are blocked, so no cards were drawn.</p>}
       {urls.map((u, i) => (
         <figure key={u} style={{ margin: 0 }}>
           <img
@@ -370,7 +391,7 @@ function MoveCards() {
         authorName={SAMPLES[0].playerName}
         mentionNames={{ [DEMO_OPPONENT]: SAMPLES[0].opponentName }}
         moveImage={urls[0] ? { src: urls[0], alt: moveCardAlt(SAMPLES[0]) } : null}
-        moveImageStatus={urls[0] ? "ready" : "drawing"}
+        moveImageStatus={status}
         onConfirm={async ({ includeImage }) => {
           await new Promise((r) => setTimeout(r, 600));
           if (includeImage) throw new Error("The snapshot didn't upload (demo). Nothing was posted.");

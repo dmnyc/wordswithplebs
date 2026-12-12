@@ -9,6 +9,7 @@ import type { GameEndStats } from "../utils/gameStats";
 import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
 import Modal from "./Modal";
 import { NotePreview } from "./ShareControls";
+import type { ImageStatus } from "../utils/canvasReadback";
 import UserAvatar from "./UserAvatar";
 import "./GameOverModal.css";
 import "./ZapNudgeModal.css";
@@ -39,7 +40,7 @@ interface GameOverModalProps {
   previewLink?: string;
   /** The winner's or tie card, drawn when the modal opens. */
   resultImage?: { src: string; alt: string } | null;
-  resultImageStatus?: "none" | "drawing" | "ready" | "failed";
+  resultImageStatus?: ImageStatus;
   onUploadResultImage?: () => Promise<MediaAttachment>;
   onOpenCreatorZap: () => void;
   onOpenWalletSettings?: () => void;
@@ -464,6 +465,12 @@ export function GameOverModal({
               {resultImageStatus === "failed" && (
                 <p className="zap-image-note">
                   The snapshot couldn&apos;t be drawn, so this post is text only.
+                </p>
+              )}
+              {resultImageStatus === "blocked" && (
+                <p className="zap-image-note">
+                  Your browser&apos;s fingerprinting protection blocks the snapshot, so this
+                  post is text only.
                 </p>
               )}
             </div>
