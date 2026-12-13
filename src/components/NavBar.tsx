@@ -24,6 +24,7 @@ import {
   TbBolt,
   TbCode,
   TbExternalLink,
+  TbAward,
   TbInfoCircle,
   TbKey,
   TbLink,
@@ -51,6 +52,7 @@ interface NavBarProps {
   onOpenWalletSettings?: () => void;
   onOpenProfileSettings?: () => void;
   onOpenAbout?: () => void;
+  onOpenPrizeTiles?: () => void;
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
   relayCount?: number;
@@ -90,6 +92,7 @@ export function NavBar({
   onOpenWalletSettings,
   onOpenProfileSettings,
   onOpenAbout,
+  onOpenPrizeTiles,
   onShareGame,
   connectionMethod,
   relayCount,
@@ -459,6 +462,18 @@ export function NavBar({
             </div>
 
             <div className="menu-group">
+              {onOpenPrizeTiles && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenPrizeTiles();
+                  }}
+                >
+                  <TbAward className="menu-icon" aria-hidden="true" />
+                  Prize tiles
+                </button>
+              )}
               {onOpenAbout && (
                 <button
                   className="menu-item icon-row"

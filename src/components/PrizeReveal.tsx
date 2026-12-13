@@ -48,7 +48,7 @@ export function revealTiles(ids: string[]) {
 }
 
 /** "New prize tile" on the end screen. */
-export function PrizeReveal({ ids }: { ids: string[] }) {
+export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () => void }) {
   const tiles = useMemo(() => revealTiles(ids), [ids]);
   if (tiles.length === 0) return null;
   const visible = tiles.slice(0, MAX_SHOWN);
@@ -69,10 +69,12 @@ export function PrizeReveal({ ids }: { ids: string[] }) {
           </li>
         ))}
       </ul>
-      {more > 0 && (
-        <span className="prize-reveal-more">
-          and {more} more
-        </span>
+      {onOpenAll ? (
+        <button type="button" className="prize-reveal-more link" onClick={onOpenAll}>
+          {more > 0 ? `and ${more} more · See all prize tiles` : "See all prize tiles"}
+        </button>
+      ) : (
+        more > 0 && <span className="prize-reveal-more">and {more} more</span>
       )}
     </section>
   );

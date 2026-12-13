@@ -1,0 +1,135 @@
+/* The prize tiles page: every family, what's earned, and what's next. */
+.prize-tiles-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: #9a9a9a;
+}
+
+.prize-tiles-summary strong {
+    font-size: 15px;
+    color: #eee;
+}
+
+.prize-tiles-test {
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    color: #ffd84d;
+    background: rgba(255, 204, 0, 0.1);
+}
+
+.prize-tiles-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.prize-family {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.prize-family-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.prize-family-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.prize-family-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: #eee;
+}
+
+.prize-family:not(.earned) .prize-family-name {
+    color: #bbb;
+}
+
+.prize-family-levels {
+    display: inline-flex;
+    flex: none;
+    gap: 3px;
+}
+
+.prize-family-blurb,
+.prize-family-done {
+    margin: 0;
+    font-size: 12px;
+    color: #9a9a9a;
+}
+
+.prize-family-next {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 3px;
+}
+
+.prize-family-goal {
+    font-size: 12px;
+    line-height: 1.4;
+    color: #c8c8c8;
+}
+
+.prize-family-goal b {
+    color: #eee;
+}
+
+.prize-family-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.prize-family-bar {
+    position: relative;
+    flex: 1;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.prize-family-bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--p, 0) * 100%);
+    border-radius: inherit;
+    background: var(--accent, #ffcc00);
+}
+
+.prize-family-count {
+    flex: none;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: #9a9a9a;
+}
+
+.prize-tiles-honor {
+    margin: 14px 0 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: #8a8a8a;
+    text-align: center;
+}

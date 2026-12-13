@@ -12,6 +12,7 @@ import './motion.css'
 //   http://localhost:<port>/?demo=movecard  (the image attached to move posts)
 //   http://localhost:<port>/?demo=composer  (the reply composer and its mention pills)
 //   http://localhost:<port>/?demo=prizereveal  (new prize tiles on the end screen)
+//   http://localhost:<port>/?demo=prizetiles  (the prize tiles page, with a made-up history)
 const DEMOS = {
   motion: () => import('./scripts/motion-demo'),
   notifications: () => import('./scripts/notifications-demo'),
@@ -20,6 +21,7 @@ const DEMOS = {
   movecard: () => import('./scripts/move-card-demo'),
   composer: () => import('./scripts/composer-demo'),
   prizereveal: () => import('./scripts/prize-reveal-demo'),
+  prizetiles: () => import('./scripts/prize-tiles-demo'),
 } as const
 
 const demoName = new URLSearchParams(window.location.search).get('demo')

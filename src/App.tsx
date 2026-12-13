@@ -12,6 +12,7 @@ import GameView, { type ThreadRequest } from "./components/GameView";
 import type { OpenGameHandler } from "./types/game";
 import NavBar from "./components/NavBar";
 import AboutModal, { type AboutTab } from "./components/AboutModal";
+import PrizeTilesModal from "./components/PrizeTilesModal";
 import RelayListModal from "./components/RelayListModal";
 import ZapAnimation from "./components/ZapAnimation";
 import { sendPayment } from "./wallet/walletManager";
@@ -132,6 +133,9 @@ function App() {
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   // About and Support share one dialog; the tab is kept while it animates out.
   const [showAboutModal, setShowAboutModal] = useState(false);
+  const [showPrizeTiles, setShowPrizeTiles] = useState(false);
+  const handleOpenPrizeTiles = useCallback(() => setShowPrizeTiles(true), []);
+  const handleClosePrizeTiles = useCallback(() => setShowPrizeTiles(false), []);
   const [aboutTab, setAboutTab] = useState<AboutTab>("about");
   const [showRelayListModal, setShowRelayListModal] = useState(false);
   const [showZapAnimation, setShowZapAnimation] = useState(false);
@@ -625,6 +629,7 @@ function App() {
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
+            onOpenPrizeTiles={handleOpenPrizeTiles}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -660,6 +665,7 @@ function App() {
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
+            onOpenPrizeTiles={handleOpenPrizeTiles}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -671,6 +677,7 @@ function App() {
             gameId={gameSession.gameId}
             opponentPubkey={gameSession.opponentPubkey}
             threadRequest={gameSession.threadRequest}
+            onOpenPrizeTiles={handleOpenPrizeTiles}
             onToast={showToast}
             onOpenCreatorZap={handleOpenCreatorZap}
             onOpenWalletSettings={handleOpenWalletSettings}
@@ -706,6 +713,8 @@ function App() {
           />
         )}
       </Suspense>
+
+      <PrizeTilesModal open={showPrizeTiles} onClose={handleClosePrizeTiles} />
 
       <AboutModal
         open={showAboutModal}

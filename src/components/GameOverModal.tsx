@@ -50,6 +50,8 @@ interface GameOverModalProps {
   onPublishLeaderboard?: () => Promise<string | null>;
   /** Zaps between the players; the panel is hidden until there's at least one. */
   zapExchange?: GameZapExchange | null;
+  /** Opens the prize tiles page from the reveal. */
+  onOpenPrizeTiles?: () => void;
 }
 
 const PRESET_AMOUNTS = [50, 100, 500, 1000];
@@ -156,6 +158,7 @@ export function GameOverModal({
   onToggleLeaderboard,
   onPublishLeaderboard,
   zapExchange,
+  onOpenPrizeTiles,
 }: GameOverModalProps) {
   const iWon = winner === myPubkey;
   const iLost = !!winner && winner !== myPubkey;
@@ -384,7 +387,7 @@ export function GameOverModal({
           </div>
         )}
 
-        <PrizeReveal ids={newPrizeIds} />
+        <PrizeReveal ids={newPrizeIds} onOpenAll={onOpenPrizeTiles} />
 
         {zapExchange && zapExchange.count > 0 && (
           <GameZapsPanel

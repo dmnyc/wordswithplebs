@@ -107,6 +107,7 @@ interface GameViewProps {
   opponentPubkey: string;
   /** Open the thread at this post, e.g. from a notification. */
   threadRequest?: ThreadRequest;
+  onOpenPrizeTiles?: () => void;
   onShareGame?: (copyFn: () => void) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onOpenCreatorZap?: (onReturn?: () => void) => void;
@@ -137,6 +138,7 @@ export function GameView({
   gameId,
   opponentPubkey,
   threadRequest,
+  onOpenPrizeTiles,
   onShareGame: _onShareGame,
   onToast,
   onOpenCreatorZap,
@@ -2398,6 +2400,7 @@ export function GameView({
       {(gameState.meta.status !== "active" || devOverride) && (
         <GameOverModal
           open={showGameOverModal}
+          onOpenPrizeTiles={onOpenPrizeTiles}
           opponentLabel={opponentLabel}
           walletConnected={isWalletConnected}
           winner={devOverride?.winner ?? gameState.meta.winner}

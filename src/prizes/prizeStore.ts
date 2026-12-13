@@ -26,15 +26,15 @@ import {
 import { MAX_ENCODED_LEDGER, decodeLedger, encodeLedger } from "./ledgerCodec";
 import { PRIZE_TILES_LAUNCH_AT, awardPrizes } from "./rules";
 
-const TEST_BUILD = import.meta.env.DEV || import.meta.env.VITE_VERCEL_ENV === "preview";
+export const PRIZE_TEST_BUILD = import.meta.env.DEV || import.meta.env.VITE_VERCEL_ENV === "preview";
 
 /** When games start counting: every game in test builds, the release date otherwise. */
-export const PRIZE_LAUNCH_AT = TEST_BUILD ? 0 : PRIZE_TILES_LAUNCH_AT;
+export const PRIZE_LAUNCH_AT = PRIZE_TEST_BUILD ? 0 : PRIZE_TILES_LAUNCH_AT;
 
 const KIND_APP_DATA = 30078;
-const D_TAG = TEST_BUILD ? "wordswithzaps/prizes-dev" : "wordswithzaps/prizes";
+const D_TAG = PRIZE_TEST_BUILD ? "wordswithzaps/prizes-dev" : "wordswithzaps/prizes";
 const storageKey = (pubkey: string) =>
-  `wwz_prize_ledger_${TEST_BUILD ? "dev_" : ""}${pubkey.toLowerCase()}`;
+  `wwz_prize_ledger_${PRIZE_TEST_BUILD ? "dev_" : ""}${pubkey.toLowerCase()}`;
 const PUBLISH_DEBOUNCE_MS = 3000;
 
 let _pubkey: string | null = null;
