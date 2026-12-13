@@ -6,6 +6,7 @@
  */
 import type { BoardTile } from "../types/game";
 import { BOARD_SIZE, LETTER_VALUES, getMultiplier } from "../engine/constants";
+import { assertCanvasReadback } from "./canvasReadback";
 
 export const MOVE_CARD_WIDTH = 1200;
 export const MOVE_CARD_HEIGHT = 630;
@@ -779,6 +780,7 @@ export async function renderMoveCard(
     bonusColors: options.bonusColors ?? "flat",
     avatars: options.avatars ? { player, opponent } : undefined,
   });
+  assertCanvasReadback();
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not draw the move image"))), "image/png"),
   );
@@ -1232,6 +1234,7 @@ async function renderCard(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas not available");
   draw(ctx, { logo, a, b, bg });
+  assertCanvasReadback();
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not draw the snapshot"))), "image/png"),
   );

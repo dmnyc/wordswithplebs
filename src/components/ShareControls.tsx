@@ -2,6 +2,7 @@ import { nip19 } from "nostr-tools";
 import { getShareToNostrDefault } from "../settings/appSettings";
 import { MEDIA_SLOT } from "../nostr/moveCardPost";
 import type { ShareMode } from "../nostr/share";
+import { displayUrl } from "../utils/displayUrl";
 import "./ShareControls.css";
 
 /**
@@ -112,7 +113,8 @@ function mentionName(npub: string, names: Record<string, string>): string {
 /**
  * A note shown the way a Nostr client will show it, before the player signs
  * it: their name and picture, the exact text with mentions as names, the
- * attached image where its link sits, and the game link as a card.
+ * attached image where its link sits, the game link as a card when
+ * `gameLink` is given, and other links shortened the way clients show them.
  */
 export function NotePreview({
   text,
@@ -193,8 +195,8 @@ export function NotePreview({
             );
           }
           return (
-            <span key={i} className="note-preview-link">
-              {part}
+            <span key={i} className="note-preview-link" title={part}>
+              {displayUrl(part)}
             </span>
           );
         })}

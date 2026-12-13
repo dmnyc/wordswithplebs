@@ -25,6 +25,7 @@ import {
 } from "../stores/noteActionsStore";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import { NotePreview, ShareToggle, savedTurnShareMode } from "./ShareControls";
+import type { ImageStatus } from "../utils/canvasReadback";
 import "./ZapNudgeModal.css";
 
 interface ZapNudgeModalProps {
@@ -50,7 +51,7 @@ interface ZapNudgeModalProps {
   mentionNames?: Record<string, string>;
   /** The move image, drawn on this device and not uploaded until confirm. */
   moveImage?: { src: string; alt: string } | null;
-  moveImageStatus: "none" | "drawing" | "ready" | "failed";
+  moveImageStatus: ImageStatus;
   gameThread?: GameThreadState | null;
   loadingThread?: boolean;
   /** Rejects with a message to show (e.g. the image upload failed). */
@@ -498,6 +499,12 @@ export function ZapNudgeModal({
               {moveImageStatus === "failed" && (
                 <p className="zap-image-note">
                   The snapshot couldn&apos;t be drawn, so this post is text only.
+                </p>
+              )}
+              {moveImageStatus === "blocked" && (
+                <p className="zap-image-note">
+                  Your browser&apos;s fingerprinting protection blocks the snapshot, so this
+                  post is text only.
                 </p>
               )}
             </div>

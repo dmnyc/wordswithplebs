@@ -95,6 +95,7 @@ import DevTools from "./DevTools";
 import TileBagInspector from "./TileBagInspector";
 import "./GameView.css";
 import Shimmer from "./motion/Shimmer";
+import { CanvasBlockedError, type ImageStatus } from "../utils/canvasReadback";
 
 interface GameViewProps {
   gameId: string;
@@ -204,9 +205,7 @@ export function GameView({
     /** What the Blossom upload is labeled with. */
     description: string;
   } | null>(null);
-  const [moveImageStatus, setMoveImageStatus] = useState<
-    "none" | "drawing" | "ready" | "failed"
-  >("none");
+  const [moveImageStatus, setMoveImageStatus] = useState<ImageStatus>("none");
   const uploadedMoveImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
   // The result card for the game-over post (winner or tie), drawn when the
   // game-over screen opens; uploaded only when the player shares.
@@ -216,9 +215,7 @@ export function GameView({
     alt: string;
     description: string;
   } | null>(null);
-  const [resultImageStatus, setResultImageStatus] = useState<
-    "none" | "drawing" | "ready" | "failed"
-  >("none");
+  const [resultImageStatus, setResultImageStatus] = useState<ImageStatus>("none");
   const uploadedResultImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     "forfeit" | "delete" | "pass" | "abandon" | null
@@ -1114,7 +1111,7 @@ export function GameView({
       })
       .catch((err) => {
         console.warn("Move image not drawn:", err);
-        if (!canceled) setMoveImageStatus("failed");
+        if (!canceled) setMoveImageStatus(err instanceof CanvasBlockedError ? "blocked" : "failed");
       });
     return () => {
       canceled = true;
@@ -1180,7 +1177,7 @@ export function GameView({
       })
       .catch((err) => {
         console.warn("Result card not drawn:", err);
-        if (!canceled) setResultImageStatus("failed");
+        if (!canceled) setResultImageStatus(err instanceof CanvasBlockedError ? "blocked" : "failed");
       });
     return () => {
       canceled = true;
