@@ -11,6 +11,7 @@ import Modal from "./Modal";
 import { NotePreview } from "./ShareControls";
 import type { ImageStatus } from "../utils/canvasReadback";
 import UserAvatar from "./UserAvatar";
+import PrizeReveal, { usePrizeReveal } from "./PrizeReveal";
 import "./GameOverModal.css";
 import "./ZapNudgeModal.css";
 
@@ -161,6 +162,7 @@ export function GameOverModal({
   const isTie = gameStatus === "completed" && !winner;
   const isAbandoned = gameStatus === "abandoned";
   const canShare = iWon || isTie;
+  const newPrizeIds = usePrizeReveal(open);
 
   // Zap state
   const [selectedAmount, setSelectedAmount] = useState<number | "custom" | 0>(
@@ -381,6 +383,8 @@ export function GameOverModal({
             </div>
           </div>
         )}
+
+        <PrizeReveal ids={newPrizeIds} />
 
         {zapExchange && zapExchange.count > 0 && (
           <GameZapsPanel

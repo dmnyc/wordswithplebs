@@ -10,6 +10,7 @@ import {
 } from "./client";
 import { NDKRelaySet } from "@nostr-dev-kit/ndk";
 import { decryptGameState } from "./encryption";
+import { recordGameState } from "../prizes/prizeStore";
 import type { GameState, GameStatus } from "../types/game";
 import { GameEngine } from "../engine/GameEngine";
 import { NostrSync } from "./NostrSync";
@@ -414,6 +415,7 @@ export async function fetchUserGames(
         decryptKey,
         event.content,
       );
+      recordGameState(state, { createdAt: event.created_at });
       const history = Array.isArray(state.scoring?.history)
         ? state.scoring.history
         : [];

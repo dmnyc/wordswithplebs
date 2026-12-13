@@ -25,6 +25,7 @@ import {
   encryptToSelf,
   decryptFromSelf,
 } from "./encryption";
+import { recordGameState } from "../prizes/prizeStore";
 
 const TOTAL_TILES_IN_BAG = Object.values(TILE_DISTRIBUTION).reduce(
   (sum, count) => sum + count,
@@ -236,6 +237,7 @@ export class NostrSync {
           decryptKey,
           event.content,
         );
+        recordGameState(state, { createdAt: event.created_at });
 
         return {
           event: {
@@ -317,6 +319,8 @@ export class NostrSync {
     const relays = await publishEvent(event, {
       additionalRelays,
     });
+    // Only once it's out: a move that never published must not count.
+    recordGameState(state, { createdAt: event.created_at });
     console.log(
       `[game] state confirmed by ${relays.size} relay(s) for game ${this.gameId}`,
     );
@@ -473,6 +477,7 @@ export class NostrSync {
           decryptKey,
           event.content,
         );
+        recordGameState(state, { createdAt: event.created_at });
 
         this.subscriptionCallbacks?.onUpdate({
           event: {
@@ -657,6 +662,7 @@ export class NostrSync {
           decryptKey,
           event.content,
         );
+        recordGameState(state, { createdAt: event.created_at });
 
         results.push({
           event: {

@@ -26,6 +26,8 @@ export default defineConfig({
   define: {
     "import.meta.env.VITE_COMMIT_SHA": JSON.stringify(commitHash),
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
+    // "production", "preview" or "development" on Vercel; unset locally.
+    "import.meta.env.VITE_VERCEL_ENV": JSON.stringify(process.env.VERCEL_ENV ?? ""),
   },
   resolve: {
     alias: {

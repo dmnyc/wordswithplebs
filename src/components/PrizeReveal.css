@@ -1,0 +1,101 @@
+/* Newly earned prize tiles on the end screen. */
+.prize-reveal {
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.prize-reveal-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #9a9a9a;
+}
+
+.prize-reveal-list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.prize-reveal-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 96px;
+    text-align: center;
+}
+
+/* Each tile lands in turn, a little after the end screen opens. */
+.prize-reveal-tile {
+    animation: prize-reveal-in 520ms var(--ease-bounce) both;
+    animation-delay: calc(250ms + var(--i, 0) * 160ms);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.prize-reveal-name,
+.prize-reveal-goal {
+    animation: prize-reveal-text 300ms var(--ease-smooth-out) both;
+    animation-delay: calc(450ms + var(--i, 0) * 160ms);
+}
+
+.prize-reveal-name {
+    margin-top: 4px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #eee;
+}
+
+.prize-reveal-goal {
+    font-size: 11px;
+    line-height: 1.35;
+    color: #9a9a9a;
+}
+
+.prize-reveal-more {
+    font-size: 12px;
+    color: #9a9a9a;
+}
+
+@keyframes prize-reveal-in {
+    from {
+        opacity: 0;
+        transform: scale(0.4) rotate(-12deg);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes prize-reveal-text {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .prize-reveal-tile,
+    .prize-reveal-name,
+    .prize-reveal-goal {
+        animation: none;
+    }
+}

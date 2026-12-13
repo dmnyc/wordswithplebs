@@ -1,0 +1,172 @@
+/*
+ * Prize tiles (docs/STYLE_GUIDE.md, "Prize tiles (2.0)"). Sizes scale from
+ * --prize-size (52px is the design size). Family colors come in as --c
+ * (color), --a (light) and --b (accent).
+ */
+.prize-tile {
+    --u: calc(var(--prize-size, 52px) / 52);
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--prize-size, 52px);
+    height: var(--prize-size, 52px);
+    border-radius: calc(7 * var(--u));
+    overflow: hidden;
+    isolation: isolate;
+}
+
+/* Soft-light sheen streak at 115°, on every earned material. */
+.prize-tile::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 3;
+    background: linear-gradient(
+        115deg,
+        transparent 30%,
+        rgba(255, 255, 255, 0.45) 45%,
+        transparent 58%
+    );
+    mix-blend-mode: soft-light;
+}
+
+.prize-tile-symbol {
+    position: relative;
+    z-index: 2;
+    width: calc(30 * var(--u));
+    height: calc(28 * var(--u));
+    margin-top: calc(-8 * var(--u));
+    fill: currentColor;
+}
+
+.prize-tile-symbol--line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.prize-tile-symbol--wide {
+    width: calc(38 * var(--u));
+    height: calc(16 * var(--u));
+}
+
+/* The level strip and its pips. */
+.prize-tile-strip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1;
+    height: calc(9 * var(--u));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(3 * var(--u));
+    background: linear-gradient(180deg, var(--c), color-mix(in srgb, var(--c) 55%, black));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.prize-tile-strip i {
+    width: calc(3.5 * var(--u));
+    height: calc(3.5 * var(--u));
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.92);
+}
+
+/* I — iridescent steel, dark symbol, strip in the family color. */
+.prize-tile--steel {
+    color: #24282e;
+    background:
+        linear-gradient(
+            135deg,
+            color-mix(in srgb, var(--a) 55%, transparent) 0%,
+            transparent 34%,
+            color-mix(in srgb, var(--b) 45%, transparent) 62%,
+            transparent 88%
+        ),
+        linear-gradient(145deg, #f2f4f7 0%, #c4cad2 30%, #7d848e 60%, #dde1e6 84%, #5a6068 100%);
+    box-shadow:
+        0 2px 5px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* II — anodized family color, white symbol, silver strip. */
+.prize-tile--anodized {
+    color: #fff;
+    background: linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--c) 55%, white) 0%,
+        var(--c) 28%,
+        color-mix(in srgb, var(--c) 40%, black) 60%,
+        color-mix(in srgb, var(--c) 80%, white) 84%,
+        color-mix(in srgb, var(--c) 25%, black) 100%
+    );
+    box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.prize-tile--anodized .prize-tile-symbol {
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+}
+.prize-tile--anodized .prize-tile-strip {
+    background: linear-gradient(180deg, #eef1f5, #8b929c);
+}
+.prize-tile--anodized .prize-tile-strip i {
+    background: color-mix(in srgb, var(--c) 60%, black);
+}
+
+/* III — light pearl iridescent, dark symbol, strip in the family color. */
+.prize-tile--pearl {
+    color: #2a2140;
+    background: linear-gradient(
+        145deg,
+        #ffffff 0%,
+        #cfe9ff 18%,
+        #e7d2ff 36%,
+        #ffe3b8 54%,
+        #c8f5e0 72%,
+        #d9d4ff 88%,
+        #a9a1c9 100%
+    );
+    box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.6),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* IV — black legendary: iridescent symbol and strip, gold ring. */
+.prize-tile--legendary {
+    background:
+        radial-gradient(120% 90% at 0% 0%, rgba(207, 233, 255, 0.35) 0%, transparent 50%),
+        radial-gradient(100% 80% at 100% 100%, rgba(255, 214, 150, 0.28) 0%, transparent 55%),
+        linear-gradient(145deg, #4b4e54 0%, #1d1e21 32%, #0b0b0c 60%, #2a2c30 84%, #060606 100%);
+    box-shadow:
+        0 0 0 1.5px rgba(255, 204, 0, 0.9),
+        0 0 12px rgba(255, 204, 0, 0.4);
+}
+.prize-tile--legendary .prize-tile-strip {
+    background: linear-gradient(90deg, #cfe9ff, #e7d2ff, #ffe3b8, #c8f5e0, #d9d4ff);
+}
+.prize-tile--legendary .prize-tile-strip i {
+    background: #2a2140;
+}
+
+/* Locked — a dark recessed slot, dimmed symbol, no pips. */
+.prize-tile--locked {
+    color: #3a3a3a;
+    background: linear-gradient(145deg, #232323, #161616);
+    box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.7),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+.prize-tile--locked::after {
+    display: none;
+}
+.prize-tile--locked .prize-tile-strip {
+    background: #222;
+    box-shadow: none;
+}

@@ -21,6 +21,7 @@ import {
   startUserGamesSync,
   stopUserGamesSync,
 } from "./stores/userGamesStore";
+import { startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
 import { clearGamestrCache } from "./nostr/gamestr";
 import { getZapAnimationEnabled } from "./settings/appSettings";
 import "./index.css";
@@ -522,13 +523,16 @@ function App() {
     if (isConnected && user?.pubkey) {
       startSubscriptions(user.pubkey);
       startUserGamesSync(user.pubkey);
+      void startPrizeLedger(user.pubkey);
     } else {
       stopSubscriptions();
       stopUserGamesSync();
+      stopPrizeLedger();
     }
     return () => {
       stopSubscriptions();
       stopUserGamesSync();
+      stopPrizeLedger();
     };
   }, [isConnected, user?.pubkey]);
 
