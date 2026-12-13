@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NDKUser } from "@nostr-dev-kit/ndk";
 import type { WalletProviderType } from "../types/wallet";
+import type { OpenGameHandler } from "../types/game";
 
 import {
   getBalanceHidden,
@@ -61,7 +62,7 @@ interface NavBarProps {
    * game board is visible (used on the game screen).
    */
   collapsible?: boolean;
-  onOpenGame?: (gameId: string, opponentPubkey: string) => void;
+  onOpenGame?: OpenGameHandler;
 }
 
 const NAV_COLLAPSED_KEY = "wwz_game_nav_collapsed";

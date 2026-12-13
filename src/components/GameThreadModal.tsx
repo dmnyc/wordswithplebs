@@ -64,7 +64,12 @@ interface GameThreadModalProps {
   opponentPubkey?: string;
   onThreadUpdated: (thread: GameThreadState) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
+  /** Opens at this post, centered and highlighted, instead of the newest. */
+  focusPostId?: string;
 }
+
+/** How long a post opened from a notification stays highlighted. */
+const FOCUS_HIGHLIGHT_MS = 2400;
 
 type ThreadPostView = GameThreadPost & { pending?: boolean };
 type ComposeTarget =
@@ -100,6 +105,7 @@ export function GameThreadModal({
   opponentPubkey,
   onThreadUpdated,
   onToast,
+  focusPostId,
 }: GameThreadModalProps) {
   const nostrClientId = useSyncExternalStore(subscribeAppSettings, getDefaultNostrClient);
   const { follows } = useSyncExternalStore(subscribeToModeration, getModeration);
@@ -123,6 +129,9 @@ export function GameThreadModal({
   const [repostingId, setRepostingId] = useState<string | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const pinnedRef = useRef(true);
+  // The post to bring into view, until it's shown and you take over scrolling.
+  const focusRef = useRef<string | undefined>(undefined);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const engagementSeqRef = useRef(0);
 
@@ -254,10 +263,15 @@ export function GameThreadModal({
 
   // Opens at the newest post and stays there as posts, names and images load,
   // until you scroll up to read; scrolling back down (or posting) re-pins it.
+  // Opened at a post (from a notification), it holds that post centered
+  // instead, once it has loaded, until you scroll, tap or type.
   // The modal renders a moment after `open`, so this waits for the list.
   useEffect(() => {
     if (!open) return;
     pinnedRef.current = true;
+    focusRef.current = focusPostId;
+    let highlighted = false;
+    let highlightTimer = 0;
     let scroller: HTMLElement | null = null;
     let observer: ResizeObserver | null = null;
     let frame = 0;
@@ -273,8 +287,30 @@ export function GameThreadModal({
       else if (top < lastTop - 4) pinnedRef.current = false;
       lastTop = top;
     };
+    const release = () => {
+      focusRef.current = undefined;
+    };
+    const centerFocus = (): boolean => {
+      const id = focusRef.current;
+      if (!scroller || !id) return false;
+      const post = scroller.querySelector<HTMLElement>(`[data-post-id="${CSS.escape(id)}"]`);
+      if (!post) return false;
+      const offset = post.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      const centered = scroller.scrollTop + offset - (scroller.clientHeight - post.offsetHeight) / 2;
+      scroller.scrollTop = Math.max(0, centered);
+      lastTop = scroller.scrollTop;
+      pinnedRef.current = false;
+      if (!highlighted) {
+        highlighted = true;
+        setHighlightId(id);
+        highlightTimer = window.setTimeout(() => setHighlightId(null), FOCUS_HIGHLIGHT_MS);
+      }
+      return true;
+    };
     const stick = () => {
-      if (!scroller || !pinnedRef.current) return;
+      if (!scroller) return;
+      if (centerFocus()) return;
+      if (!pinnedRef.current) return;
       scroller.scrollTop = scroller.scrollHeight;
       lastTop = scroller.scrollTop;
     };
@@ -287,16 +323,24 @@ export function GameThreadModal({
       }
       stick();
       scroller.addEventListener("scroll", onScroll, { passive: true });
+      for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) {
+        scroller.addEventListener(type, release, { passive: true });
+      }
       observer = new ResizeObserver(stick);
       for (const child of Array.from(scroller.children)) observer.observe(child);
     };
     attach();
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(highlightTimer);
+      setHighlightId(null);
       observer?.disconnect();
       scroller?.removeEventListener("scroll", onScroll);
+      for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) {
+        scroller?.removeEventListener(type, release);
+      }
     };
-  }, [open]);
+  }, [open, focusPostId]);
 
   const nameFor = (pubkey: string) => {
     if (pubkey.toLowerCase() === myPubkey.toLowerCase()) return "You";
@@ -594,7 +638,11 @@ export function GameThreadModal({
             displayReactions.length > 0 || zapTotalSats > 0;
 
           return (
-            <li key={post.id} className={`thread-post${mine ? " mine" : ""}`}>
+            <li
+              key={post.id}
+              data-post-id={post.id}
+              className={`thread-post${mine ? " mine" : ""}${highlightId === post.id ? " focused" : ""}`}
+            >
               <button
                 type="button"
                 className="thread-avatar-btn"

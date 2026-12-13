@@ -8,7 +8,8 @@ import { fetchProfile, normalizePubkey } from "./nostr/profiles";
 import { getCurrentUser } from "./nostr/client";
 import LoginScreen from "./components/LoginScreen";
 import Lobby from "./components/Lobby";
-import GameView from "./components/GameView";
+import GameView, { type ThreadRequest } from "./components/GameView";
+import type { OpenGameHandler } from "./types/game";
 import NavBar from "./components/NavBar";
 import AboutModal, { type AboutTab } from "./components/AboutModal";
 import RelayListModal from "./components/RelayListModal";
@@ -46,6 +47,8 @@ type Screen = "login" | "lobby" | "game";
 interface GameSession {
   gameId: string;
   opponentPubkey: string;
+  /** Open the game thread at this post; a new object each time it's asked. */
+  threadRequest?: ThreadRequest;
 }
 
 function truncateNpub(pk: string): string {
@@ -533,8 +536,13 @@ function App() {
     setScreen("lobby");
   };
 
-  const handleGameStart = (gameId: string, opponentPubkey: string) => {
-    setGameSession({ gameId, opponentPubkey });
+  const handleGameStart: OpenGameHandler = (gameId, opponentPubkey, options) => {
+    setGameSession({
+      gameId,
+      opponentPubkey,
+      threadRequest:
+        options?.threadPostId !== undefined ? { postId: options.threadPostId } : undefined,
+    });
     setScreen("game");
   };
 
@@ -658,6 +666,7 @@ function App() {
             key={gameSession.gameId}
             gameId={gameSession.gameId}
             opponentPubkey={gameSession.opponentPubkey}
+            threadRequest={gameSession.threadRequest}
             onToast={showToast}
             onOpenCreatorZap={handleOpenCreatorZap}
             onOpenWalletSettings={handleOpenWalletSettings}

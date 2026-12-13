@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { useNotifications } from "../hooks/useNotifications";
 import { fetchProfile } from "../nostr/profiles";
 import { getCurrentUser } from "../nostr/client";
 import { publishThreadReply } from "../nostr/share";
 import type { NostrProfile } from "../types/nostr";
+import type { OpenGameHandler, OpenGameOptions } from "../types/game";
 import {
   isNotificationsSyncing,
   subscribeToNotificationStore,
@@ -33,7 +34,7 @@ import {
   TbChevronRight,
   TbX,
   TbBolt,
-  TbBoltFilled, TbHeart, TbHeartFilled, TbMessageCircle, TbMessageCircleFilled } from "react-icons/tb";
+  TbBoltFilled, TbHeart, TbHeartFilled, TbMessageCircle, TbMessageCircleFilled, TbMessages } from "react-icons/tb";
 import { QUICK_REACTIONS, publishReaction } from "../nostr/reactions";
 import {
   forgetReaction,
@@ -68,7 +69,7 @@ interface NotificationPanelProps {
   onToggleExpanded?: () => void;
   onClose: () => void;
   /** Open a game with the person the notification came from. */
-  onOpenGame?: (gameId: string, opponentPubkey: string) => void;
+  onOpenGame?: OpenGameHandler;
 }
 
 function formatTime(timestamp: number): string {
@@ -236,9 +237,19 @@ export default function NotificationPanel({
     return p?.displayName || p?.name || shortKey(pubkey);
   };
 
-  const openGame = (gameId: string, pubkey: string) => {
-    onOpenGame?.(gameId, pubkey);
+  const openGame = (gameId: string, pubkey: string, options?: OpenGameOptions) => {
+    onOpenGame?.(gameId, pubkey, options);
     onClose();
+  };
+
+  // A tap on a thread post opens it in its game's thread. Links, images and
+  // buttons inside it keep their own job, and selecting text isn't a tap.
+  const openPostFromClick = (n: Notification) => (event: MouseEvent<HTMLElement>) => {
+    if (!n.gameId || !n.eventId) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("a, button, video, audio, input, textarea")) return;
+    if (window.getSelection()?.toString()) return;
+    openGame(n.gameId, n.fromPubkey, { threadPostId: n.eventId });
   };
 
   const toggleExpanded = (pubkey: string) =>
@@ -354,6 +365,7 @@ export default function NotificationPanel({
   const renderItem = (n: Notification, hasMultipleGames: boolean, isSpam: boolean) => {
     // Reply, react and zap: game thread posts only, and not in likely spam.
     const canReply = n.type === "thread" && !!n.eventId && !!myPubkey && !isSpam;
+    const opensThread = n.type === "thread" && !!n.eventId && !!n.gameId && !!onOpenGame;
     const itemGame =
       hasMultipleGames && n.gameId
         ? getNotificationGameHeaderInfo(gamesById.get(n.gameId), n.gameId, myPubkey)
@@ -417,9 +429,18 @@ export default function NotificationPanel({
           </div>
           <span className="notification-item-time">{formatTime(n.createdAt)}</span>
         </div>
-        {n.content?.trim() && (
-          <div className="notification-item-comment">{renderContent(n.content.trim(), !isSpam, n.fromPubkey)}</div>
-        )}
+        {n.content?.trim() &&
+          (opensThread ? (
+            <div
+              className="notification-item-comment opens-thread"
+              title="Open in the game thread"
+              onClick={openPostFromClick(n)}
+            >
+              {renderContent(n.content.trim(), !isSpam, n.fromPubkey)}
+            </div>
+          ) : (
+            <div className="notification-item-comment">{renderContent(n.content.trim(), !isSpam, n.fromPubkey)}</div>
+          ))}
         {canReply && (
           <div className="notification-item-actions">
             <button
@@ -456,6 +477,17 @@ export default function NotificationPanel({
               {zapped ? <TbBoltFilled /> : <TbBolt />}
               {zapped > 0 && <span className="notification-action-count">{zapped.toLocaleString()}</span>}
             </button>
+            {opensThread && (
+              <button
+                type="button"
+                className="notification-action icon open-thread"
+                aria-label="Open in the game thread"
+                title="Open in the game thread"
+                onClick={() => openGame(n.gameId!, n.fromPubkey, { threadPostId: n.eventId })}
+              >
+                <TbMessages />
+              </button>
+            )}
           </div>
         )}
         {actionError?.id === n.id && <p className="notification-action-error">{actionError.text}</p>}
