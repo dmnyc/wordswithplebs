@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useNotifications } from "../hooks/useNotifications";
+import type { OpenGameHandler } from "../types/game";
 import { BellIcon, BellFilledIcon } from "./icons/NotificationIcons";
 import NotificationPanel from "./NotificationPanel";
 import { presenceClass, usePresence } from "../hooks/usePresence";
@@ -37,7 +38,7 @@ function readExpanded(): boolean {
 }
 
 interface NotificationBellProps {
-  onOpenGame?: (gameId: string, opponentPubkey: string) => void;
+  onOpenGame?: OpenGameHandler;
 }
 
 export default function NotificationBell({ onOpenGame }: NotificationBellProps = {}) {

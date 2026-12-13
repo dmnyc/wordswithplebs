@@ -97,9 +97,16 @@ import "./GameView.css";
 import Shimmer from "./motion/Shimmer";
 import { CanvasBlockedError, type ImageStatus } from "../utils/canvasReadback";
 
+/** Asks the game view to open its thread at a post. */
+export interface ThreadRequest {
+  postId?: string;
+}
+
 interface GameViewProps {
   gameId: string;
   opponentPubkey: string;
+  /** Open the thread at this post, e.g. from a notification. */
+  threadRequest?: ThreadRequest;
   onShareGame?: (copyFn: () => void) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onOpenCreatorZap?: (onReturn?: () => void) => void;
@@ -129,6 +136,7 @@ const BINGO_CELEBRATION_MS = 2200;
 export function GameView({
   gameId,
   opponentPubkey,
+  threadRequest,
   onShareGame: _onShareGame,
   onToast,
   onOpenCreatorZap,
@@ -416,6 +424,11 @@ export function GameView({
   );
   const [loadingGameThread, setLoadingGameThread] = useState(false);
   const [showThreadModal, setShowThreadModal] = useState(false);
+  const [threadFocusId, setThreadFocusId] = useState<string | undefined>();
+  // Each request opens the thread once, as soon as the game knows its
+  // thread. A new request for the same game (another notification tap)
+  // arrives as a new object, so it opens again.
+  const handledThreadRequest = useRef<ThreadRequest | undefined>(undefined);
   const threadSeen = useSyncExternalStore(subscribeThreadSeen, () => getThreadSeenCount(gameId));
   const threadUnread = Math.max(0, (gameThread?.postCount ?? 0) - threadSeen);
   // Reading the thread catches the badge up, including posts that load while
@@ -427,6 +440,14 @@ export function GameView({
   useEffect(() => {
     setGameThread(gameId ? getCachedGameThread(gameId) : null);
   }, [gameId]);
+
+  useEffect(() => {
+    if (!threadRequest || !gameThreadContext) return;
+    if (handledThreadRequest.current === threadRequest) return;
+    handledThreadRequest.current = threadRequest;
+    setThreadFocusId(threadRequest.postId);
+    setShowThreadModal(true);
+  }, [threadRequest, gameThreadContext]);
 
   useEffect(() => {
     if (!gameThreadContext) return;
@@ -2498,7 +2519,11 @@ export function GameView({
 
       <GameThreadModal
         open={showThreadModal}
-        onClose={() => setShowThreadModal(false)}
+        onClose={() => {
+          setShowThreadModal(false);
+          setThreadFocusId(undefined);
+        }}
+        focusPostId={threadFocusId}
         gameContext={gameThreadContext}
         currentGameScore={currentGameScore}
         gameThread={gameThread}

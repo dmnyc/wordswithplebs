@@ -494,6 +494,24 @@
     overflow-wrap: anywhere;
 }
 
+/* Thread posts open in their game's thread when tapped. */
+.notification-item-comment.opens-thread {
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background-color 0.15s ease;
+}
+
+@media (hover: hover) {
+    .notification-item-comment.opens-thread:hover {
+        background: rgba(255, 255, 255, 0.03);
+    }
+}
+
+/* Open in thread sits apart from reply, react and zap. */
+.notification-action.icon.open-thread {
+    margin-left: auto;
+}
+
 .notification-item-comment a:not(.note-game-link) {
     color: var(--accent-soft, #ffd84d);
 }

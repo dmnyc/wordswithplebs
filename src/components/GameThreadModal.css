@@ -131,6 +131,28 @@
     border-radius: 10px;
 }
 
+/* A post opened from a notification: a brief glow so it's easy to find. */
+.thread-post.focused {
+    animation: thread-post-focus 2.4s ease-out;
+}
+
+@keyframes thread-post-focus {
+    0%,
+    40% {
+        box-shadow: 0 0 0 2px var(--accent);
+    }
+    100% {
+        box-shadow: 0 0 0 2px transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .thread-post.focused {
+        animation: none;
+        box-shadow: 0 0 0 2px var(--accent);
+    }
+}
+
 .thread-post.mine {
     background: rgba(255, 204, 0, 0.07);
     box-shadow: inset 2px 0 0 var(--accent);

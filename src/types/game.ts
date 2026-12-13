@@ -83,3 +83,16 @@ export interface ValidationResult {
   bonusWords?: string[]; // bonus words in this move (bitcoin/nostr easter egg)
   zapBonus?: number; // points from zap squares this move covered
 }
+
+/** How to open a game from elsewhere in the app. */
+export interface OpenGameOptions {
+  /** Open the game thread too, scrolled to this post. */
+  threadPostId?: string;
+}
+
+/** Opens a game, from the lobby or a notification. */
+export type OpenGameHandler = (
+  gameId: string,
+  opponentPubkey: string,
+  options?: OpenGameOptions,
+) => void;

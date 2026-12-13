@@ -191,7 +191,7 @@ export default function NotificationsDemo() {
         walletType="spark"
         connectionMethod="nip07"
         relayCount={5}
-        onOpenGame={(gameId, pubkey) => console.info("[demo] open game", gameId, pubkey)}
+        onOpenGame={(gameId, pubkey, options) => console.info("[demo] open game", gameId, pubkey, options)}
       />
       <div style={{ padding: 24, color: "#ccc", display: "grid", gap: 12, maxWidth: 520 }}>
         <h1 style={{ margin: 0, fontSize: 20 }}>Notifications demo</h1>
