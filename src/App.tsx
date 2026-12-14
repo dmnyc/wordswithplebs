@@ -644,6 +644,7 @@ function App() {
             walletChecking={walletChecking}
             prefillGameId={prefillGameId}
             prefillError={prefillError}
+            onOpenPrizeTiles={handleOpenPrizeTiles}
           />
         </>
       )}

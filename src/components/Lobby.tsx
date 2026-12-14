@@ -26,6 +26,7 @@ import {
   TbSearch,
 } from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
+import PrizeTilesCard from "./PrizeTilesCard";
 import UserAvatar from "./UserAvatar";
 import {
   canDeclareAbandoned,
@@ -63,6 +64,8 @@ interface LobbyProps {
   walletChecking?: boolean;
   prefillGameId?: string | null;
   prefillError?: string | null;
+  /** Opens the prize tiles page; the lobby shows its guide card when set. */
+  onOpenPrizeTiles?: () => void;
 }
 
 export function Lobby({
@@ -73,6 +76,7 @@ export function Lobby({
   walletChecking = false,
   prefillGameId,
   prefillError,
+  onOpenPrizeTiles,
 }: LobbyProps) {
   const [opponentInput, setOpponentInput] = useState("");
   const [selectedOpponent, setSelectedOpponent] = useState<NostrProfile | null>(
@@ -815,6 +819,8 @@ export function Lobby({
           </div>
         )}
       </div>
+
+      {onOpenPrizeTiles && <PrizeTilesCard onOpen={onOpenPrizeTiles} />}
 
       {/* Games List */}
       <div className="games-section">

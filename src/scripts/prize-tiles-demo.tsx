@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import PrizeTilesCard from "../components/PrizeTilesCard";
 import PrizeTilesModal from "../components/PrizeTilesModal";
 import type { LedgerGame, PrizeLedger } from "../prizes/ledger";
 import { awardPrizes } from "../prizes/rules";
@@ -30,12 +31,11 @@ function demoLedger(): PrizeLedger {
 
 export default function PrizeTilesDemo() {
   const ledger = useMemo(demoLedger, []);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!new URLSearchParams(window.location.search).has("card"));
   return (
-    <div style={{ minHeight: "100vh", background: "#111", padding: 24 }}>
-      <button type="button" onClick={() => setOpen(true)}>
-        Open prize tiles
-      </button>
+    <div style={{ minHeight: "100vh", background: "#111", padding: 16, maxWidth: 560 }}>
+      <PrizeTilesCard ledger={ledger} onOpen={() => setOpen(true)} />
+      <PrizeTilesCard ledger={{ v: 1, games: {}, earned: {}, sent: [], unseen: [] }} onOpen={() => setOpen(true)} />
       <PrizeTilesModal open={open} onClose={() => setOpen(false)} ledger={ledger} />
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { PRIZE_FAMILIES, prizeById } from "../prizes/catalog";
+import { PRIZE_FAMILIES, levelLabel, prizeById } from "../prizes/catalog";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
 import PrizeTile from "./PrizeTile";
 import "./PrizeReveal.css";
@@ -64,7 +64,8 @@ export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () 
             style={{ "--i": i } as CSSProperties}
           >
             <PrizeTile family={family.id} level={level} size={56} className="prize-reveal-tile" />
-            <span className="prize-reveal-name">{info.name}</span>
+            <span className="prize-reveal-name">{family.name}</span>
+            <span className="prize-reveal-level">{levelLabel(family, level)}</span>
             <span className="prize-reveal-goal">{info.goal}</span>
           </li>
         ))}

@@ -28,9 +28,7 @@ import { PRIZE_TILES_LAUNCH_AT, awardPrizes } from "./rules";
 
 export const PRIZE_TEST_BUILD = import.meta.env.DEV || import.meta.env.VITE_VERCEL_ENV === "preview";
 
-/** When games start counting: every game in test builds, the release date otherwise. */
-export const PRIZE_LAUNCH_AT = PRIZE_TEST_BUILD ? 0 : PRIZE_TILES_LAUNCH_AT;
-
+/** Test builds keep their own ledger, so nothing earned testing carries over. */
 const KIND_APP_DATA = 30078;
 const D_TAG = PRIZE_TEST_BUILD ? "wordswithzaps/prizes-dev" : "wordswithzaps/prizes";
 const storageKey = (pubkey: string) =>
@@ -88,7 +86,7 @@ function saveLocal(): void {
 
 /** Swap in a new ledger, awarding any levels it reaches. */
 function commit(next: PrizeLedger, { sync }: { sync: boolean }): string[] {
-  const { ledger, awarded } = awardPrizes(next, Math.floor(Date.now() / 1000), PRIZE_LAUNCH_AT);
+  const { ledger, awarded } = awardPrizes(next, Math.floor(Date.now() / 1000), PRIZE_TILES_LAUNCH_AT);
   _ledger = ledger;
   saveLocal();
   emit();

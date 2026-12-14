@@ -1,0 +1,108 @@
+/* The lobby's prize tiles guide. The whole card opens the page. */
+.prize-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 32px;
+    padding: 12px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+@media (hover: hover) {
+    .prize-card:hover {
+        background: rgba(255, 255, 255, 0.05);
+        border-color: rgba(255, 255, 255, 0.14);
+    }
+}
+
+.prize-card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.prize-card-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.prize-card-count {
+    font-size: 12px;
+    color: #9a9a9a;
+    font-variant-numeric: tabular-nums;
+}
+
+.prize-card-new {
+    align-self: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #111;
+    background: var(--accent, #ffcc00);
+}
+
+.prize-card-more {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--accent-soft, #ffd84d);
+}
+
+.prize-card-tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.prize-card-hint {
+    font-size: 12px;
+    line-height: 1.45;
+    color: #9a9a9a;
+}
+
+.prize-card-next {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.prize-card-next-text {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #9a9a9a;
+}
+
+.prize-card-next-text b {
+    font-weight: 600;
+    color: #c8c8c8;
+}
+
+.prize-card-bar {
+    position: relative;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.prize-card-bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--p, 0) * 100%);
+    border-radius: inherit;
+    background: var(--accent, #ffcc00);
+}

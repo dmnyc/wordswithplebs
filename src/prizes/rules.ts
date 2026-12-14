@@ -14,16 +14,17 @@ import {
 import { gameTotals, type LedgerGame, type PrizeLedger } from "./ledger";
 
 /**
- * When prize tiles launch (Unix seconds). Only games that end after this
- * count: there's no earning from games that ended before. Set at release.
+ * Games that ended before this (Unix seconds) don't count. It's 0: games
+ * played before prize tiles existed count too, as far back as the app can
+ * still load them.
  */
-export const PRIZE_TILES_LAUNCH_AT = Number.POSITIVE_INFINITY;
+export const PRIZE_TILES_LAUNCH_AT = 0;
 
 export interface FamilyProgress {
   family: PrizeFamilyId;
   /** The family's progress value, compared with each level's target. */
   value: number;
-  /** Levels reached, 0–4, counting up from I with none skipped. */
+  /** Levels reached, 0–4, counting up from 1 with none skipped. */
   level: number;
   /** Challenger: different opponents among counted games. */
   opponents?: number;
@@ -106,7 +107,7 @@ export function computeProgress(
     for (const [i, lvl] of family.levels.entries()) {
       let met = value >= lvl.target;
       if (family.id === "challenger") met &&= opponents.size >= CHALLENGER_MIN_OPPONENTS[i];
-      // Purple Pilled IV counts plays, once III (8 different Nostr words) is met.
+      // Purple Pilled level 4 counts plays, once level 3 (8 different Nostr words) is met.
       if (family.id === "purple-pilled" && i === 3) met = nostrPlays >= lvl.target;
       if (!met) break;
       level = i + 1;

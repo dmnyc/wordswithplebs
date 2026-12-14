@@ -15,6 +15,7 @@ import {
   setMoveCardsEnabled,
   subscribeAppSettings,
 } from "../settings/appSettings";
+import PrizeTilesButton from "./PrizeTilesButton";
 import NotificationBell from "./NotificationBell";
 import { NOSTR_CLIENTS } from "../utils/nostrClients";
 import UserAvatar from "./UserAvatar";
@@ -24,7 +25,6 @@ import {
   TbBolt,
   TbCode,
   TbExternalLink,
-  TbAward,
   TbInfoCircle,
   TbKey,
   TbLink,
@@ -290,6 +290,8 @@ export function NavBar({
           </div>
         )}
 
+        {onOpenPrizeTiles && <PrizeTilesButton onOpen={onOpenPrizeTiles} />}
+
         <NotificationBell onOpenGame={onOpenGame} />
 
         <button
@@ -462,18 +464,6 @@ export function NavBar({
             </div>
 
             <div className="menu-group">
-              {onOpenPrizeTiles && (
-                <button
-                  className="menu-item icon-row"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenPrizeTiles();
-                  }}
-                >
-                  <TbAward className="menu-icon" aria-hidden="true" />
-                  Prize tiles
-                </button>
-              )}
               {onOpenAbout && (
                 <button
                   className="menu-item icon-row"

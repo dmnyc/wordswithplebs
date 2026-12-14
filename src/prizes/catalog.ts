@@ -22,7 +22,7 @@ export type PrizeFamilyId =
 export interface PrizeLevel {
   /** Gamestr achievement ID, e.g. "wordsmith-1" or "genius". */
   id: string;
-  /** Shown under the tile: "Wordsmith I", "Shuffler". */
+  /** The level's full name: "Wordsmith Level 2", "Shuffler". */
   name: string;
   /** What earns it, one short sentence. */
   goal: string;
@@ -45,8 +45,6 @@ export interface PrizeFamily {
   practiceOnly?: boolean;
 }
 
-const ROMAN = ["I", "II", "III", "IV"];
-
 function tiered(
   family: string,
   name: string,
@@ -54,7 +52,7 @@ function tiered(
 ): PrizeLevel[] {
   return goals.map(([target, goal], i) => ({
     id: `${family}-${i + 1}`,
-    name: `${name} ${ROMAN[i]}`,
+    name: `${name} Level ${i + 1}`,
     goal,
     target,
   }));
@@ -101,7 +99,7 @@ export const NOSTR_WORD_GROUPS: Record<string, string[]> = {
 const BITCOIN_WORD_COUNT = Object.keys(BITCOIN_WORD_GROUPS).length;
 
 /**
- * Challenger II–IV also need this many different opponents, so one second
+ * Challenger levels 2–4 also need this many different opponents, so one second
  * account can't farm it. Index = level - 1.
  */
 export const CHALLENGER_MIN_OPPONENTS = [1, 3, 5, 10];
@@ -201,7 +199,7 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
       [1, "Find a Nostr word."],
       [3, "Find 3 different Nostr words."],
       [8, "Find 8 different Nostr words."],
-      // Level IV counts plays, not different words (see rules.ts).
+      // Level 4 counts plays, not different words (see rules.ts).
       [25, "Play Nostr words 25 times."],
     ]),
   },
@@ -247,6 +245,15 @@ export function prizeById(id: string): { family: PrizeFamily; level: number } | 
     if (i >= 0) return { family, level: i + 1 };
   }
   return null;
+}
+
+/**
+ * The level's label under the family name: "Level 2", or for Get Good,
+ * whose levels have their own names, "Shuffler · Level 1".
+ */
+export function levelLabel(family: PrizeFamily, level: number): string {
+  const lvl = family.levels[level - 1];
+  return lvl.name.startsWith(family.name) ? `Level ${level}` : `${lvl.name} · Level ${level}`;
 }
 
 /** The base word a bonus word counts as, and its group, or null. */

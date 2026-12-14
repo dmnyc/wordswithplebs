@@ -47,6 +47,7 @@
 }
 
 .prize-reveal-name,
+.prize-reveal-level,
 .prize-reveal-goal {
     animation: prize-reveal-text 300ms var(--ease-smooth-out) both;
     animation-delay: calc(450ms + var(--i, 0) * 160ms);
@@ -57,6 +58,12 @@
     font-size: 13px;
     font-weight: 700;
     color: #eee;
+}
+
+.prize-reveal-level {
+    font-size: 12px;
+    font-weight: 600;
+    color: #c8c8c8;
 }
 
 .prize-reveal-goal {
@@ -109,6 +116,7 @@
 @media (prefers-reduced-motion: reduce) {
     .prize-reveal-tile,
     .prize-reveal-name,
+    .prize-reveal-level,
     .prize-reveal-goal {
         animation: none;
     }

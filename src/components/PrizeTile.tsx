@@ -5,8 +5,8 @@ import "./PrizeTile.css";
 
 /**
  * Level materials (docs/STYLE_GUIDE.md, "Prize tiles (2.0)"):
- * I iridescent steel, II anodized family color, III pearl,
- * IV black legendary with a gold ring. 0 = locked slot.
+ * Level 1 iridescent steel, 2 anodized family color, 3 pearl,
+ * 4 black legendary with a gold ring. 0 = locked slot.
  */
 const MATERIAL = ["locked", "steel", "anodized", "pearl", "legendary"] as const;
 

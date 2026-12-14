@@ -1,0 +1,36 @@
+/* Matches the notification bell beside it. */
+.prize-tiles-btn {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #cfcfcf;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.prize-tiles-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.prize-tiles-btn-icon {
+    width: 20px;
+    height: 20px;
+}
+
+.prize-tiles-btn-dot {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent, #ffcc00);
+    box-shadow: 0 0 0 2px var(--bg, #111);
+}

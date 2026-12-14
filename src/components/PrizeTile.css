@@ -78,7 +78,7 @@
     background: rgba(255, 255, 255, 0.92);
 }
 
-/* I — iridescent steel, dark symbol, strip in the family color. */
+/* Level 1 — iridescent steel, dark symbol, strip in the family color. */
 .prize-tile--steel {
     color: #24282e;
     background:
@@ -95,7 +95,7 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
-/* II — anodized family color, white symbol, silver strip. */
+/* Level 2 — anodized family color, white symbol, silver strip. */
 .prize-tile--anodized {
     color: #fff;
     background: linear-gradient(
@@ -120,7 +120,7 @@
     background: color-mix(in srgb, var(--c) 60%, black);
 }
 
-/* III — light pearl iridescent, dark symbol, strip in the family color. */
+/* Level 3 — light pearl iridescent, dark symbol, strip in the family color. */
 .prize-tile--pearl {
     color: #2a2140;
     background: linear-gradient(
@@ -138,7 +138,7 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
-/* IV — black legendary: iridescent symbol and strip, gold ring. */
+/* Level 4 — black legendary: iridescent symbol and strip, gold ring. */
 .prize-tile--legendary {
     background:
         radial-gradient(120% 90% at 0% 0%, rgba(207, 233, 255, 0.35) 0%, transparent 50%),
