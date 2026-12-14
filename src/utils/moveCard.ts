@@ -31,6 +31,8 @@ export interface MoveCardData {
   playerScore: number;
   opponentScore: number;
   bingo?: boolean;
+  /** Points from zap squares this move covered (not the opening word's center square). */
+  zapBonus?: number;
   bonusWords?: string[];
   /** Previously played bonus words on the board so they stay highlighted on later turn snapshots. */
   boardBonusMoves?: BoardBonusMove[];
@@ -191,6 +193,7 @@ const MUTED = "#8a8a8a";
 export function moveCardAlt(d: MoveCardData): string {
   return (
     `${d.playerName} played ${d.word} for ${d.points} point${d.points === 1 ? "" : "s"} ` +
+    ((d.zapBonus ?? 0) > 0 ? `with a zap square bonus of ${d.zapBonus} ` : "") +
     `in Words With Zaps. Score: ${d.playerName} ${d.playerScore}, ${d.opponentName} ${d.opponentScore}.`
   );
 }
@@ -394,9 +397,10 @@ function drawBoard(
       const tile = tileAt(d.board, x, y);
       if (tile) {
         const run = bonus.get(`${x},${y}`);
+        const isLit = lit.has(`${x},${y}`);
         drawTile(ctx, cx, cy, cell, tile.letter, {
           isBlank: tile.isBlank,
-          lit: lit.has(`${x},${y}`),
+          lit: isLit,
           bonus: run?.kind,
           // The whole word is the light's frame.
           light: run && {
@@ -407,6 +411,11 @@ function drawBoard(
           },
           finish,
         });
+        // A tile this move put on a zap square keeps a small bolt in its
+        // corner, so the card shows where the zap square bonus came from.
+        if (isLit && (d.zapBonus ?? 0) > 0 && getMultiplier(x, y) === "ZAP") {
+          bolt(ctx, cx + cell * 0.2, cy + cell * 0.22, cell * 0.32, run ? "#ffffff" : "#1a1a1a");
+        }
         continue;
       }
       const m = getMultiplier(x, y);
@@ -619,9 +628,10 @@ export function drawMoveCard(
   ctx.fillText(d.points === 1 ? "point" : "points", rx + ptsW + 12, pointsY);
 
   // Bonuses.
-  type Chip = { text: string; kind?: BonusKind };
+  type Chip = { text: string; kind?: BonusKind; bolt?: boolean };
   const chips: Chip[] = [
     ...(d.bingo ? [{ text: "All 7 tiles" }] : []),
+    ...((d.zapBonus ?? 0) > 0 ? [{ text: `Zap square +${d.zapBonus}`, bolt: true }] : []),
     ...(d.bonusWords ?? []).map((w): Chip =>
       options.bonusColors
         ? { text: `${bonusKind(w) === "nostr" ? "Nostr" : "Bitcoin"} word ${w.toUpperCase()}`, kind: bonusKind(w) }
@@ -632,7 +642,7 @@ export function drawMoveCard(
   const chipY = pointsY + 26;
   ctx.font = `700 17px ${FONT}`;
   for (const chip of chips) {
-    const icon = chip.kind ? 22 : 0;
+    const icon = chip.kind || chip.bolt ? 22 : 0;
     const w = ctx.measureText(chip.text).width + 26 + icon;
     if (chipX + w > rx + rw) break;
     roundRect(ctx, chipX, chipY, w, 32, 8);
@@ -647,6 +657,8 @@ export function drawMoveCard(
       ctx.fillStyle = ink;
       ctx.fill(new Path2D(OSTRICH_PATH));
       ctx.restore();
+    } else if (chip.bolt) {
+      bolt(ctx, chipX + 19, chipY + 16, 20, ink);
     } else if (chip.kind === "bitcoin") {
       ctx.fillStyle = ink;
       ctx.font = `700 19px ${FONT}`;
