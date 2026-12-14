@@ -1,7 +1,8 @@
 /**
  * Dev-only preview of the image attached to move posts. Open
  * http://localhost:<port>/?demo=movecard to see a few moves drawn with the
- * real renderer (short word, long word with a blank, a bingo, a bonus word).
+ * real renderer (short word, long word with a blank, a bingo, a bonus word,
+ * a zap square).
  * Add &editor=1 to open the turn editor with the first one, as a player
  * sees it before signing.
  */
@@ -82,6 +83,18 @@ const SAMPLES: MoveCardData[] = [
     playerScore: 140,
     opponentScore: 140,
     bonusWords: ["BITCOIN"],
+  },
+  {
+    // A word down from the top-left corner, covering its zap square.
+    word: "LUV",
+    points: 30,
+    board: { ...BASE, "0,0": "L", "0,1": "U", "0,2": "V", "1,2": "I", "2,2": "S" },
+    placed: [0, 1, 2].map((y) => ({ x: 0, y })),
+    playerName: "Daniel",
+    opponentName: "nodesy",
+    playerScore: 313,
+    opponentScore: 298,
+    zapBonus: 21,
   },
 ];
 const DEMO_OPPONENT = "a".repeat(64);

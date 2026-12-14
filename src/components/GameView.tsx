@@ -195,6 +195,7 @@ export function GameView({
     board?: Record<string, string | BoardTile>;
     placed?: { x: number; y: number }[];
     bingo?: boolean;
+    zapBonus?: number;
     bonusWords?: string[];
     boardBonusMoves?: BoardBonusMove[];
   } | null>(null);
@@ -952,6 +953,8 @@ export function GameView({
       board: boardAfter,
       placed: pendingPlacements.map(({ x, y }) => ({ x, y })),
       bingo: pendingPlacements.length === 7,
+      // The opening word's center square isn't a zap square bonus.
+      zapBonus: Object.keys(gameState?.board ?? {}).length === 0 ? 0 : (validation.zapBonus ?? 0),
       bonusWords: validation.bonusWords ?? [],
       boardBonusMoves,
     };
@@ -1116,6 +1119,7 @@ export function GameView({
         playerScore: summary.myScore,
         opponentScore: summary.opponentScore,
         bingo: summary.bingo,
+        zapBonus: summary.zapBonus,
         bonusWords: summary.bonusWords,
         boardBonusMoves: summary.boardBonusMoves,
       };
