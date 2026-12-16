@@ -186,6 +186,7 @@ export default function NotificationsDemo() {
         onBackToLobby={() => {}}
         onOpenAbout={() => {}}
         onOpenPrizeTiles={() => {}}
+        onOpenRules={() => {}}
         onOpenWalletSettings={() => {}}
         walletConnected
         walletBalance={1}

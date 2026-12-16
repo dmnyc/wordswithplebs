@@ -16,6 +16,7 @@ import {
   subscribeAppSettings,
 } from "../settings/appSettings";
 import PrizeTilesButton from "./PrizeTilesButton";
+import { PrizeTileOutlineIcon } from "./icons/PrizeTileIcons";
 import NotificationBell from "./NotificationBell";
 import { NOSTR_CLIENTS } from "../utils/nostrClients";
 import UserAvatar from "./UserAvatar";
@@ -23,6 +24,7 @@ import {
   TbAccessPoint,
   TbArrowLeft,
   TbBolt,
+  TbBook,
   TbCode,
   TbExternalLink,
   TbInfoCircle,
@@ -53,6 +55,7 @@ interface NavBarProps {
   onOpenProfileSettings?: () => void;
   onOpenAbout?: () => void;
   onOpenPrizeTiles?: () => void;
+  onOpenRules?: () => void;
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
   relayCount?: number;
@@ -93,6 +96,7 @@ export function NavBar({
   onOpenProfileSettings,
   onOpenAbout,
   onOpenPrizeTiles,
+  onOpenRules,
   onShareGame,
   connectionMethod,
   relayCount,
@@ -464,6 +468,30 @@ export function NavBar({
             </div>
 
             <div className="menu-group">
+              {onOpenPrizeTiles && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenPrizeTiles();
+                  }}
+                >
+                  <PrizeTileOutlineIcon className="menu-icon" />
+                  Prize tiles
+                </button>
+              )}
+              {onOpenRules && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenRules();
+                  }}
+                >
+                  <TbBook className="menu-icon" aria-hidden="true" />
+                  How to play
+                </button>
+              )}
               {onOpenAbout && (
                 <button
                   className="menu-item icon-row"

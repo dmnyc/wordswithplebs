@@ -13,6 +13,7 @@ import type { OpenGameHandler } from "./types/game";
 import NavBar from "./components/NavBar";
 import AboutModal, { type AboutTab } from "./components/AboutModal";
 import PrizeTilesModal from "./components/PrizeTilesModal";
+import GameRulesModal from "./components/GameRulesModal";
 import RelayListModal from "./components/RelayListModal";
 import ZapAnimation from "./components/ZapAnimation";
 import { sendPayment } from "./wallet/walletManager";
@@ -135,6 +136,10 @@ function App() {
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showPrizeTiles, setShowPrizeTiles] = useState(false);
   const handleOpenPrizeTiles = useCallback(() => setShowPrizeTiles(true), []);
+  // How to Play from the menu, so the rules are reachable outside a game.
+  const [showRules, setShowRules] = useState(false);
+  const handleOpenRules = useCallback(() => setShowRules(true), []);
+  const handleCloseRules = useCallback(() => setShowRules(false), []);
   const handleClosePrizeTiles = useCallback(() => setShowPrizeTiles(false), []);
   const [aboutTab, setAboutTab] = useState<AboutTab>("about");
   const [showRelayListModal, setShowRelayListModal] = useState(false);
@@ -630,6 +635,7 @@ function App() {
             onOpenProfileSettings={handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
             onOpenPrizeTiles={handleOpenPrizeTiles}
+            onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -667,6 +673,7 @@ function App() {
             onOpenProfileSettings={handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
             onOpenPrizeTiles={handleOpenPrizeTiles}
+            onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -716,6 +723,7 @@ function App() {
       </Suspense>
 
       <PrizeTilesModal open={showPrizeTiles} onClose={handleClosePrizeTiles} />
+      <GameRulesModal open={showRules} onClose={handleCloseRules} />
 
       <AboutModal
         open={showAboutModal}

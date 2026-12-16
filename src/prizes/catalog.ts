@@ -157,10 +157,12 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
     symbol: "star",
     color: { c: "#14b88a", a: "#5ff2c8", b: "#3aa8ff" },
     levels: tiered("big-if-true", "Big if True", [
-      [60, "Score 60 or more in one move."],
+      // Set from real games: a typical move scores about 23, 40+ is about
+      // 1 move in 7, and 80+ is a big all-7-tiles move.
+      [40, "Score 40 or more in one move."],
+      [50, "Score 50 or more in one move."],
+      [65, "Score 65 or more in one move."],
       [80, "Score 80 or more in one move."],
-      [100, "Score 100 or more in one move."],
-      [150, "Score 150 or more in one move."],
     ]),
   },
   {

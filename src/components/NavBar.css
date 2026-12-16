@@ -130,6 +130,8 @@
     padding: 0;
     border-radius: 0;
     display: inline;
+    /* "Set up" stays on one line on narrow phones. */
+    white-space: nowrap;
 }
 
 .wallet-balance-text.usdb {
@@ -423,6 +425,22 @@
 
     .user-name {
         display: none;
+    }
+}
+
+/* Narrow phones: tighter spacing so the wallet, prize tiles, bell, and menu
+   all fit beside the logo. The round buttons have their own padding. */
+@media (max-width: 430px) {
+    .main-nav {
+        padding: 10px 10px;
+    }
+
+    .nav-left {
+        gap: 8px;
+    }
+
+    .nav-right {
+        gap: 0;
     }
 }
 

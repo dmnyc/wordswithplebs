@@ -241,7 +241,7 @@ describe("computeProgress", () => {
     expect(p.challenger.level).toBe(0);
     expect(p["rack-star"].level).toBe(0);
     expect(p.zapathon.value).toBe(5);
-    expect(p["big-if-true"]).toMatchObject({ value: 85, level: 2 });
+    expect(p["big-if-true"]).toMatchObject({ value: 85, level: 4 });
     expect(p.cornered).toMatchObject({ value: 5, level: 2 });
     expect(p["get-good"].level).toBe(1);
   });

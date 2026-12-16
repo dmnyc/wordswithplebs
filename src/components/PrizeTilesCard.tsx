@@ -53,8 +53,8 @@ export function PrizeTilesCard({ onOpen, ledger: ledgerOverride }: { onOpen: () 
             family={family.id}
             level={levels[family.id]}
             lockedLevel={levels[family.id] + 1}
-            // All nine fill the card's width: 8 gaps of 8px between them.
-            size="calc((100cqi - 64px) / 9)"
+            // Sized by the row's width; see .prize-card-tiles in the CSS.
+            size="var(--prize-card-tile)"
           />
         ))}
       </span>

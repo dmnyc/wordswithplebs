@@ -65,7 +65,20 @@
     /* The tiles size themselves from this row's width (cqi). */
     container-type: inline-size;
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
+}
+
+/* All nine in one row, filling it: 8 gaps of 8px between them. */
+.prize-card-tiles > * {
+    --prize-card-tile: calc((100cqi - 64px) / 9);
+}
+
+/* On a phone one row makes them too small to read, so two rows: 5, then 4. */
+@container (max-width: 400px) {
+    .prize-card-tiles > * {
+        --prize-card-tile: calc((100cqi - 32px) / 5);
+    }
 }
 
 .prize-card-hint {

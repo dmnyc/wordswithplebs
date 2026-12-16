@@ -234,17 +234,6 @@
 }
 
 /* Desktop: say where it goes. The mobile row keeps the bare arrow. */
-.scoreboard-scores > .back-btn {
-    gap: 6px;
-    width: auto;
-    padding: 0 12px 0 9px;
-    color: #fff;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-}
-
 .thread-btn {
     position: relative;
     background: rgba(104, 211, 145, 0.15);
