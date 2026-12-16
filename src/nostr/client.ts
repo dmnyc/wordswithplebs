@@ -474,6 +474,19 @@ export interface ConnectWithBunkerOptions {
   onStage?: (stage: Nip46Stage, payload?: { authUrl?: string }) => void;
 }
 
+/** How the app names itself to NIP-46 remote signers. */
+function signerAppInfo(): { name: string; url: string; image: string } {
+  const url =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://wordswithzaps.top";
+  return {
+    name: "Words With Zaps",
+    url,
+    image: `${url}/web-app-manifest-192x192.png`,
+  };
+}
+
 /**
  * Connect with NIP-46 bunker URI using nostr-tools' BunkerSigner.
  *
@@ -519,7 +532,13 @@ export async function connectWithBunker(
 
   try {
     onStage?.("awaiting-approval");
-    await withTimeout(signer.connect(), 30000, "Signer approval");
+    // Bunker links come from the signer, so this is the only place to tell it
+    // which app is asking. Signers that don't read it ignore it.
+    await withTimeout(
+      signer.connect(signerAppInfo()),
+      30000,
+      "Signer approval",
+    );
     const userPubkey = await withTimeout(
       signer.getPublicKey(),
       10000,
@@ -626,11 +645,7 @@ export function generateNostrConnectURI(): {
     clientPubkey,
     relays: nostrConnectRelays,
     secret,
-    name: "Words With Zaps",
-    url:
-      typeof window !== "undefined"
-        ? window.location.origin
-        : "https://wordswithzaps.top",
+    ...signerAppInfo(),
   });
 
   // Store session for later use
