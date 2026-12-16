@@ -666,24 +666,30 @@ export default function NotificationPanel({
                   onClick={() => pickFilter(id)}
                 >
                   {label}
+                  <span className="notification-filter-count">
+                    {filterNotifications(notifications, id).length}
+                  </span>
                 </button>
               ))}
             </div>
-            <div className="notification-chart-controls">
-              <ZapPeriodToggle period={chartPeriod} onChange={pickChartPeriod} />
-              <button
-                type="button"
-                className={`zap-chart-toggle${showChart ? " active" : ""}`}
-                aria-pressed={showChart}
-                aria-label={showChart ? "Hide zap activity chart" : "Show zap activity chart"}
-                title={showChart ? "Hide zap graph" : "Show zap graph"}
-                onClick={toggleChart}
-              >
-                <SplineChartIcon />
-              </button>
-            </div>
+            {/* The zap summary and chart are about zaps, so Posts leaves them out. */}
+            {filter !== "posts" && (
+              <div className="notification-chart-controls">
+                <ZapPeriodToggle period={chartPeriod} onChange={pickChartPeriod} />
+                <button
+                  type="button"
+                  className={`zap-chart-toggle${showChart ? " active" : ""}`}
+                  aria-pressed={showChart}
+                  aria-label={showChart ? "Hide zap activity chart" : "Show zap activity chart"}
+                  title={showChart ? "Hide zap graph" : "Show zap graph"}
+                  onClick={toggleChart}
+                >
+                  <SplineChartIcon />
+                </button>
+              </div>
+            )}
           </div>
-          {showChart && (
+          {showChart && filter !== "posts" && (
             <ZapActivityChart notifications={notifications} period={chartPeriod} />
           )}
         </>
@@ -701,7 +707,7 @@ export default function NotificationPanel({
             ? "Zaps and replies from your games show up here."
             : filter === "zaps"
               ? "No zaps yet."
-              : "Nothing from your games yet."}
+              : "No posts in your game threads yet."}
         </div>
       ) : (
         <div className="notification-panel-list">

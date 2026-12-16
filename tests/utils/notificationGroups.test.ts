@@ -94,8 +94,8 @@ describe("filterNotifications", () => {
   it("Zaps shows every zap, from a game or not", () => {
     expect(ids(filterNotifications(all, "zaps"))).toEqual(["z1", "z2"]);
   });
-  it("Games shows thread posts and zaps sent from a game", () => {
-    expect(ids(filterNotifications(all, "games"))).toEqual(["z2", "p1"]);
+  it("Posts shows only posts in game threads, never zaps", () => {
+    expect(ids(filterNotifications(all, "posts"))).toEqual(["p1"]);
   });
 });
 

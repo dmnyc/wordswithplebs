@@ -151,20 +151,20 @@ export function groupNotifications(
 }
 
 /**
- * The bell's tabs. "zaps" is every zap; "games" is everything tied to a game:
- * posts in your game threads and zaps sent from a game.
+ * The bell's tabs, which never overlap: "zaps" is every zap, "posts" is every
+ * post in your game threads, and "all" is both.
  */
-export type NotificationFilter = "all" | "zaps" | "games";
+export type NotificationFilter = "all" | "zaps" | "posts";
 
 export const NOTIFICATION_FILTERS: { id: NotificationFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "zaps", label: "Zaps" },
-  { id: "games", label: "Games" },
+  { id: "posts", label: "Posts" },
 ];
 
 export function matchesFilter(n: Notification, filter: NotificationFilter): boolean {
   if (filter === "zaps") return n.type === "zap";
-  if (filter === "games") return n.type === "thread" || Boolean(n.gameId);
+  if (filter === "posts") return n.type === "thread";
   return true;
 }
 
@@ -181,7 +181,9 @@ const FILTER_KEY = "wwz_notification_filter";
 export function savedNotificationFilter(): NotificationFilter {
   try {
     const v = localStorage.getItem(FILTER_KEY);
-    if (v === "zaps" || v === "games") return v;
+    if (v === "zaps" || v === "posts") return v;
+    // The old Games tab is now Posts.
+    if (v === "games") return "posts";
   } catch {
     /* storage blocked */
   }
