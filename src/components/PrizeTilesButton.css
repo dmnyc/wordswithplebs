@@ -10,7 +10,7 @@
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: #cfcfcf;
+    color: var(--accent, #ffcc00);
     cursor: pointer;
     transition: background 0.15s;
 }
@@ -26,8 +26,8 @@
 
 .prize-tiles-btn-dot {
     position: absolute;
-    top: 9px;
-    right: 9px;
+    top: 7px;
+    right: 7px;
     width: 8px;
     height: 8px;
     border-radius: 50%;

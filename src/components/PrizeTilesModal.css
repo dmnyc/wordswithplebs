@@ -201,3 +201,11 @@
     color: #8a8a8a;
     text-align: center;
 }
+
+/* Room between the cards and the scroll bar. The negative margin moves the
+   scroll bar out into the modal's padding, so the cards stay lined up with
+   the title. */
+.prize-tiles-modal .wwz-modal-body {
+    padding-right: 10px;
+    margin-right: -10px;
+}

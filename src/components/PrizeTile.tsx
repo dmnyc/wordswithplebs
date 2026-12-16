@@ -14,8 +14,8 @@ interface PrizeTileProps {
   family: PrizeFamilyId;
   /** 0 = locked, 1–4 = earned level. */
   level: number;
-  /** Edge length in px (default 52). */
-  size?: number;
+  /** Edge length in px (default 52), or any CSS length, e.g. one that fills a row. */
+  size?: number | string;
   /** For a locked tile: which level's symbol to show dimmed (Get Good differs by level). */
   lockedLevel?: number;
   className?: string;
@@ -37,7 +37,7 @@ export function PrizeTile({ family, level, size = 52, lockedLevel = 1, className
   const [vx, vy, vw, vh] = symbol.viewBox.split(/\s+/).map(Number);
 
   const style = {
-    "--prize-size": `${size}px`,
+    "--prize-size": typeof size === "number" ? `${size}px` : size,
     "--c": fam.color.c,
     "--a": fam.color.a,
     "--b": fam.color.b,

@@ -39,7 +39,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
   }, [open, ledger.unseen, ledgerOverride]);
 
   return (
-    <Modal open={open} title="Prize tiles" onClose={onClose} className="prize-tiles-modal">
+    <Modal open={open} title="Prize tiles" onClose={onClose} className="prize-tiles-modal" expandKey="prizes">
       <p className="prize-tiles-summary">
         <strong>{earnedCount}</strong> of {TOTAL_LEVELS} earned
       </p>

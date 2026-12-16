@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useNotifications } from "../hooks/useNotifications";
 import type { OpenGameHandler } from "../types/game";
-import { BellIcon, BellFilledIcon } from "./icons/NotificationIcons";
+import { BellFilledIcon } from "./icons/NotificationIcons";
 import NotificationPanel from "./NotificationPanel";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
@@ -107,11 +107,8 @@ export default function NotificationBell({ onOpenGame }: NotificationBellProps =
         title="Notifications"
         aria-label={totalUnread > 0 ? `Notifications, ${totalUnread} unread` : "Notifications"}
       >
-        {totalUnread > 0 ? (
-          <BellFilledIcon className="notification-bell-icon active" />
-        ) : (
-          <BellIcon className="notification-bell-icon" />
-        )}
+        {/* Always solid yellow; the red badge alone says there's something new. */}
+        <BellFilledIcon className="notification-bell-icon" />
         <NotificationBadge
           count={totalUnread}
           className="notification-badge-anchor"

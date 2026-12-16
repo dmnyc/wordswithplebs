@@ -185,6 +185,7 @@ export default function NotificationsDemo() {
         onDisconnect={() => {}}
         onBackToLobby={() => {}}
         onOpenAbout={() => {}}
+        onOpenPrizeTiles={() => {}}
         onOpenWalletSettings={() => {}}
         walletConnected
         walletBalance={1}

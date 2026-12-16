@@ -24,11 +24,7 @@
 .notification-bell-icon {
   width: 20px;
   height: 20px;
-}
-
-.notification-bell-icon.active {
   color: #ffcc00;
-  filter: drop-shadow(0 0 4px rgba(255, 204, 0, 0.4));
 }
 
 /* Positions the badge; .t-badge animates it in. */

@@ -2,22 +2,15 @@ import { useSyncExternalStore } from "react";
 import { getPrizeLedger, subscribePrizeLedger } from "../prizes/prizeStore";
 import "./PrizeTilesButton.css";
 
-/** A prize tile, drawn as a line icon: a tile with a star and its level strip. */
+/** A yellow rounded square with a star knocked out of it. */
 function PrizeTileIcon() {
   return (
-    <svg
-      className="prize-tiles-btn-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" />
-      <path d="M3.5 16.5h17" />
-      <path d="M12 6.6l1.1 2.2 2.4.35-1.75 1.7.42 2.4L12 12.1l-2.17 1.15.42-2.4-1.75-1.7 2.4-.35z" />
+    <svg className="prize-tiles-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        fill="currentColor"
+        d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zM12 6.4l1.53 4.1 4.37.18-3.43 2.72 1.17 4.22L12 15.2l-3.64 2.42 1.17-4.22-3.43-2.72 4.37-.18z"
+      />
     </svg>
   );
 }

@@ -316,6 +316,7 @@ export function MoveHistoryModal({
       open={open}
       title="Move History"
       onClose={onClose}
+      expandKey="history"
       className="move-history-modal"
     >
       <div className="mh-body">
