@@ -10,6 +10,7 @@ import {
 } from "./client";
 import { NDKRelaySet } from "@nostr-dev-kit/ndk";
 import { decryptGameState } from "./encryption";
+import { isDeletionMarker } from "./deletedEvents";
 import type { GameState, GameStatus } from "../types/game";
 import { GameEngine } from "../engine/GameEngine";
 import { NostrSync } from "./NostrSync";
@@ -406,7 +407,17 @@ export async function fetchUserGames(
     }
 
     const event = eventById.get(summary.eventId);
-    if (!event || !summary.opponentPubkey) return;
+    if (!event) return;
+    // The newest event for the game is a deletion marker: the game is gone, and
+    // there is nothing to decrypt. Cache it as deleted so it isn't asked about again.
+    if (isDeletionMarker(event)) {
+      summary.status = "deleted";
+      summary.deletedBy = event.pubkey;
+      summaryCache.set(summary.eventId, { ...summary });
+      scheduleUpdate();
+      return;
+    }
+    if (!summary.opponentPubkey) return;
     try {
       const decryptKey =
         event.pubkey === pubkey ? summary.opponentPubkey : event.pubkey;

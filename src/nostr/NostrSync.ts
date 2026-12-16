@@ -1,4 +1,5 @@
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
+import { isDeletionMarker } from "./deletedEvents";
 import type { GameState, PlayerRack } from "../types/game";
 import { RACK_SIZE, TILE_DISTRIBUTION } from "../engine/constants";
 import {
@@ -226,6 +227,8 @@ export class NostrSync {
 
     // Try to decrypt each event starting from most recent
     for (const event of sorted) {
+      // Nothing to decrypt in a deletion marker; don't ask the signer.
+      if (isDeletionMarker(event)) continue;
       try {
         const senderPubkey = event.pubkey;
         // Determine the other party for decryption
@@ -464,6 +467,7 @@ export class NostrSync {
       if (seenEventIds.has(event.id)) return;
       seenEventIds.add(event.id);
       if (publishedHere.has(event.id)) return;
+      if (isDeletionMarker(event)) return;
       try {
         const senderPubkey = event.pubkey;
         const decryptKey =
@@ -646,6 +650,7 @@ export class NostrSync {
     // Decrypt and return
     const results: DecryptedGameEvent[] = [];
     for (const event of gameMap.values()) {
+      if (isDeletionMarker(event)) continue;
       try {
         // Find opponent pubkey from p tags
         const pTags = event.tags.filter((t) => t[0] === "p").map((t) => t[1]);
