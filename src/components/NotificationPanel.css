@@ -96,6 +96,15 @@
     cursor: pointer;
 }
 
+.notification-filter-count {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.6;
+}
+
+.notification-filter.active .notification-filter-count {
+    opacity: 0.75;
+}
+
 .notification-filter:hover {
     color: #eee;
     border-color: rgba(255, 255, 255, 0.24);
