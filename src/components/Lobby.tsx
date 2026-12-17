@@ -605,33 +605,32 @@ export function Lobby({
         alreadyZappedEventIds: getNoteActions(user?.pubkey).zaps,
       });
 
-      const zapPromise = willZap
-        ? zapUser({
-            recipientPubkey: opponentPubkey,
-            amountSats: options.zapAmount,
-            gameId: nudgeTarget.game.gameId,
-            gameAddress: nudgeGameContext
-              ? getGameThreadAddress(nudgeGameContext.gameId, nudgeGameContext.playerOne)
-              : undefined,
-            eventId: opponentThreadEventId,
-            moveDescription: options.zapComment,
+      const sendZap = () =>
+        zapUser({
+          recipientPubkey: opponentPubkey,
+          amountSats: options.zapAmount,
+          gameId: nudgeTarget.game.gameId,
+          gameAddress: nudgeGameContext
+            ? getGameThreadAddress(nudgeGameContext.gameId, nudgeGameContext.playerOne)
+            : undefined,
+          eventId: opponentThreadEventId,
+          moveDescription: options.zapComment,
+        })
+          .then(() => {
+            anySucceeded = true;
+            if (opponentThreadEventId && user?.pubkey) {
+              recordZap(user.pubkey, opponentThreadEventId, options.zapAmount);
+            }
+            onZapSent?.();
+            onToast?.(
+              `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
+              "success",
+            );
           })
-            .then(() => {
-              anySucceeded = true;
-              if (opponentThreadEventId && user?.pubkey) {
-                recordZap(user.pubkey, opponentThreadEventId, options.zapAmount);
-              }
-              onZapSent?.();
-              onToast?.(
-                `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
-                "success",
-              );
-            })
-            .catch((err) => {
-              const msg = err instanceof Error ? err.message : String(err);
-              onToast?.(`Zap failed: ${msg}`, "error");
-            })
-        : null;
+          .catch((err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            onToast?.(`Zap failed: ${msg}`, "error");
+          });
 
       const hadExistingThread = Boolean(nudgeGameThread);
       const sharePromise = willShare
@@ -653,17 +652,29 @@ export function Lobby({
                     : "Started game thread!"
                   : "Shared publicly!";
               onToast?.(label, "success");
+              return true;
             })
             .catch((err) => {
               const msg = err instanceof Error ? err.message : String(err);
               onToast?.(`Share failed: ${msg}`, "error");
+              return false;
             })
+        : null;
+
+      // The zap goes with the post: it waits for it, and isn't sent if the post
+      // wasn't (a signer that timed out or was turned down would otherwise get the
+      // zap request next, as if the nudge had gone out).
+      const zapPromise = willZap
+        ? (sharePromise ?? Promise.resolve(true)).then((posted) => {
+            if (posted) return sendZap();
+            onToast?.("Zap not sent: the nudge wasn't posted.", "info");
+          })
         : null;
 
       // Close modal immediately — zap and share run in the background
       setNudgeTarget(null);
 
-      const promises: Promise<void>[] = [];
+      const promises: Promise<unknown>[] = [];
       if (zapPromise) promises.push(zapPromise);
       if (sharePromise) promises.push(sharePromise);
       if (promises.length > 0) {
