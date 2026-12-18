@@ -49,7 +49,15 @@ export function revealTiles(ids: string[]) {
 }
 
 /** "New prize tile" on the end screen. */
-export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () => void }) {
+export function PrizeReveal({
+  ids,
+  onOpenAll,
+  allowShare = true,
+}: {
+  ids: string[];
+  onOpenAll?: () => void;
+  allowShare?: boolean;
+}) {
   const tiles = useMemo(() => revealTiles(ids), [ids]);
   const [sharing, setSharing] = useState<{ family: PrizeFamilyId; level: number } | null>(null);
   if (tiles.length === 0) return null;
@@ -69,14 +77,16 @@ export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () 
             <span className="prize-reveal-name">{family.name}</span>
             <span className="prize-reveal-level">{levelLabel(family, level)}</span>
             <span className="prize-reveal-goal">{info.goal}</span>
-            <button
-              type="button"
-              className="prize-reveal-share"
-              onClick={() => setSharing({ family: family.id, level })}
-              aria-label={`Share ${family.name} ${levelLabel(family, level)}`}
-            >
-              Share
-            </button>
+            {allowShare && (
+              <button
+                type="button"
+                className="prize-reveal-share"
+                onClick={() => setSharing({ family: family.id, level })}
+                aria-label={`Share ${family.name} ${levelLabel(family, level)}`}
+              >
+                Share
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -87,7 +97,7 @@ export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () 
       ) : (
         more > 0 && <span className="prize-reveal-more">and {more} more</span>
       )}
-      {sharing && (
+      {allowShare && sharing && (
         <PrizeShareModal
           open
           family={sharing.family}

@@ -26,7 +26,10 @@ import {
   TbSearch,
 } from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
+import PracticeSection from "./PracticeSection";
 import PrizeTilesCard from "./PrizeTilesCard";
+import type { PracticeDifficulty } from "../prizes/ledger";
+import type { PracticeSessionData } from "../practice/practiceStore";
 import UserAvatar from "./UserAvatar";
 import {
   canDeclareAbandoned,
@@ -57,6 +60,8 @@ import { buildShareLink } from "../utils/shareUrl";
 
 interface LobbyProps {
   onGameStart: (gameId: string, opponentPubkey: string) => void;
+  onStartPractice?: (difficulty: PracticeDifficulty) => void;
+  onResumePractice?: (session: PracticeSessionData) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onZapSent?: () => void;
   onOpenWallet?: () => void;
@@ -70,6 +75,8 @@ interface LobbyProps {
 
 export function Lobby({
   onGameStart,
+  onStartPractice,
+  onResumePractice,
   onToast,
   onZapSent,
   onOpenWallet,
@@ -858,6 +865,14 @@ export function Lobby({
           </div>
         )}
       </div>
+
+      {user?.pubkey && onStartPractice && onResumePractice && (
+        <PracticeSection
+          pubkey={user.pubkey}
+          onStartPractice={onStartPractice}
+          onResumePractice={onResumePractice}
+        />
+      )}
 
       {onOpenPrizeTiles && <PrizeTilesCard onOpen={onOpenPrizeTiles} />}
 

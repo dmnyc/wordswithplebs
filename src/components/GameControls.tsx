@@ -13,6 +13,7 @@ interface GameControlsProps {
   nudgeDisabled?: boolean;
   nudgeLabel?: string;
   nudgeTitle?: string;
+  waitingLabel?: string;
   pendingScore?: number;
   scorePop?: { id: number; points: number } | null;
   onPlay: () => void;
@@ -34,6 +35,7 @@ export function GameControls({
   nudgeDisabled = false,
   nudgeLabel,
   nudgeTitle,
+  waitingLabel = "Waiting for opponent",
   pendingScore,
   scorePop = null,
   onPlay,
@@ -100,7 +102,7 @@ export function GameControls({
                       ? "Game Over"
                       : isMyTurn
                         ? "Play Turn"
-                        : "Waiting for opponent"
+                        : waitingLabel
                 }
               />
             </button>

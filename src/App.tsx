@@ -24,6 +24,14 @@ import {
   stopUserGamesSync,
 } from "./stores/userGamesStore";
 import { startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
+import type { PracticeDifficulty } from "./prizes/ledger";
+import {
+  createPracticeSession,
+  loadPracticeSession,
+  markPracticeInGame,
+  savePracticeSession,
+  type PracticeSessionData,
+} from "./practice/practiceStore";
 import { clearGamestrCache } from "./nostr/gamestr";
 import { getZapAnimationEnabled } from "./settings/appSettings";
 import "./index.css";
@@ -50,6 +58,8 @@ type Screen = "login" | "lobby" | "game";
 interface GameSession {
   gameId: string;
   opponentPubkey: string;
+  mode?: "people" | "practice";
+  practiceDifficulty?: PracticeDifficulty;
   /** Open the game thread at this post; a new object each time it's asked. */
   threadRequest?: ThreadRequest;
 }
@@ -336,9 +346,22 @@ function App() {
 
   useEffect(() => {
     if (isConnected && screen === "login" && !prefillGameId) {
+      if (user?.pubkey) {
+        const saved = loadPracticeSession(user.pubkey);
+        if (saved && saved.inGame && saved.state.meta.status === "active") {
+          setGameSession({
+            gameId: saved.state.meta.gameId,
+            opponentPubkey: saved.state.meta.playerTwo,
+            mode: "practice",
+            practiceDifficulty: saved.difficulty,
+          });
+          setScreen("game");
+          return;
+        }
+      }
       setScreen("lobby");
     }
-  }, [isConnected, screen, prefillGameId]);
+  }, [isConnected, screen, prefillGameId, user?.pubkey]);
 
   useEffect(() => {
     if (!isConnected || !user?.pubkey) {
@@ -550,17 +573,53 @@ function App() {
   };
 
   const handleGameStart: OpenGameHandler = (gameId, opponentPubkey, options) => {
+    const current = getCurrentUser();
+    if (current?.pubkey) {
+      markPracticeInGame(current.pubkey, false);
+    }
     setGameSession({
       gameId,
       opponentPubkey,
+      mode: "people",
       threadRequest:
         options?.threadPostId !== undefined ? { postId: options.threadPostId } : undefined,
     });
     setScreen("game");
   };
 
+  const handleStartPractice = useCallback((difficulty: PracticeDifficulty) => {
+    const current = getCurrentUser();
+    if (!current?.pubkey) return;
+    const session = createPracticeSession(current.pubkey, difficulty);
+    savePracticeSession(current.pubkey, session);
+    setGameSession({
+      gameId: session.state.meta.gameId,
+      opponentPubkey: session.state.meta.playerTwo,
+      mode: "practice",
+      practiceDifficulty: session.difficulty,
+    });
+    setScreen("game");
+  }, []);
+
+  const handleResumePractice = useCallback((session: PracticeSessionData) => {
+    const current = getCurrentUser();
+    if (!current?.pubkey) return;
+    markPracticeInGame(current.pubkey, true);
+    setGameSession({
+      gameId: session.state.meta.gameId,
+      opponentPubkey: session.state.meta.playerTwo,
+      mode: "practice",
+      practiceDifficulty: session.difficulty,
+    });
+    setScreen("game");
+  }, []);
+
   // Stable so the memoized GameView doesn't re-render when App does.
   const handleBackToLobby = useCallback(() => {
+    const current = getCurrentUser();
+    if (current?.pubkey) {
+      markPracticeInGame(current.pubkey, false);
+    }
     setGameSession(null);
     setPrefillGameId(null); // Clear so we don't auto-rejoin
     setPrefillHintPubkey(null);
@@ -644,6 +703,8 @@ function App() {
           />
           <Lobby
             onGameStart={handleGameStart}
+            onStartPractice={handleStartPractice}
+            onResumePractice={handleResumePractice}
             onToast={showToast}
             onZapSent={handleZapSent}
             onOpenWallet={() => setShowWalletSettings(true)}
@@ -684,6 +745,12 @@ function App() {
             key={gameSession.gameId}
             gameId={gameSession.gameId}
             opponentPubkey={gameSession.opponentPubkey}
+            practiceDifficulty={
+              gameSession.mode === "practice"
+                ? gameSession.practiceDifficulty
+                : undefined
+            }
+            onStartPractice={handleStartPractice}
             threadRequest={gameSession.threadRequest}
             onOpenPrizeTiles={handleOpenPrizeTiles}
             onToast={showToast}
@@ -741,7 +808,9 @@ function App() {
         pubkey={user?.pubkey}
         relays={relayUrls}
         connectedRelays={connectedRelayUrls}
-        gameId={gameSession?.gameId}
+        gameId={
+          gameSession?.mode === "practice" ? undefined : gameSession?.gameId
+        }
         onRebroadcast={rebroadcastGame}
         onToast={showToast}
         onClose={handleCloseRelayList}

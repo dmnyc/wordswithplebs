@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { TbDoorExit } from "react-icons/tb";
+import { TbCpu, TbDoorExit } from "react-icons/tb";
 import { fetchProfile } from "../nostr/profiles";
+import { isComputerPlayerId } from "../practice/practiceStore";
 import type { NostrProfile } from "../types/nostr";
 import PlayerProfileModal from "./PlayerProfileModal";
 import UserAvatar from "./UserAvatar";
@@ -19,6 +20,8 @@ interface ScoreBoardProps {
   tilesRemaining: number;
   currentUserPubkey: string;
   walletConnected: boolean;
+  /** Label shown for the local computer opponent in Practice mode. */
+  practiceOpponentLabel?: string;
   onShare?: () => void;
   onForfeit?: () => void;
   onShowRules?: () => void;
@@ -49,6 +52,7 @@ export function ScoreBoard({
   tilesRemaining,
   currentUserPubkey,
   walletConnected,
+  practiceOpponentLabel,
   onShare,
   onForfeit,
   onShowRules,
@@ -73,7 +77,9 @@ export function ScoreBoard({
   );
 
   useEffect(() => {
-    const pubkeys = [player1.pubkey, player2.pubkey];
+    const pubkeys = [player1.pubkey, player2.pubkey].filter(
+      (pk) => !isComputerPlayerId(pk),
+    );
     let canceled = false;
     pubkeys.forEach(async (pubkey) => {
       try {
@@ -94,8 +100,16 @@ export function ScoreBoard({
 
   // The opponent's picture beside their name, where the scoreboard has room
   // (hidden by a container query when it is narrow). Same target as the name.
-  const opponentAvatar = (pubkey: string) =>
-    pubkey === currentUserPubkey ? null : (
+  const opponentAvatar = (pubkey: string) => {
+    if (pubkey === currentUserPubkey) return null;
+    if (isComputerPlayerId(pubkey)) {
+      return (
+        <span className="player-avatar-static" aria-hidden="true">
+          <TbCpu className="player-avatar-cpu" />
+        </span>
+      );
+    }
+    return (
       <button
         className="player-avatar-btn"
         type="button"
@@ -106,11 +120,33 @@ export function ScoreBoard({
         <UserAvatar src={profiles[pubkey]?.picture} className="player-avatar" />
       </button>
     );
+  };
 
   const getDisplayName = (pubkey: string) => {
     if (pubkey === currentUserPubkey) return "You";
+    if (isComputerPlayerId(pubkey)) return practiceOpponentLabel || "Computer";
     const profile = profiles[pubkey];
     return profile?.displayName || profile?.name || truncatePubkey(pubkey);
+  };
+
+  const renderPlayerName = (pubkey: string) => {
+    const name = getDisplayName(pubkey);
+    if (isComputerPlayerId(pubkey)) {
+      return (
+        <span className="player-name static" title={name}>
+          {name}
+        </span>
+      );
+    }
+    return (
+      <button
+        className="player-name"
+        type="button"
+        onClick={() => setProfileModalPubkey(pubkey)}
+      >
+        {name}
+      </button>
+    );
   };
 
   const backLabel =
@@ -154,13 +190,7 @@ export function ScoreBoard({
         )}
         <div className={`player-score ${player1.isActive ? "active" : ""}`}>
           {opponentAvatar(player1.pubkey)}
-          <button
-            className="player-name"
-            type="button"
-            onClick={() => setProfileModalPubkey(player1.pubkey)}
-          >
-            {getDisplayName(player1.pubkey)}
-          </button>
+          {renderPlayerName(player1.pubkey)}
           <PopNumber className="player-points" value={player1.score} />
         </div>
 
@@ -183,13 +213,7 @@ export function ScoreBoard({
 
         <div className={`player-score ${player2.isActive ? "active" : ""}`}>
           {opponentAvatar(player2.pubkey)}
-          <button
-            className="player-name"
-            type="button"
-            onClick={() => setProfileModalPubkey(player2.pubkey)}
-          >
-            {getDisplayName(player2.pubkey)}
-          </button>
+          {renderPlayerName(player2.pubkey)}
           <PopNumber className="player-points" value={player2.score} />
         </div>
 

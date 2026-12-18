@@ -57,7 +57,8 @@
 }
 
 /* Opponent's avatar: only when the game header is wide enough (desktop). */
-.player-avatar-btn {
+.player-avatar-btn,
+.player-avatar-static {
     display: none;
     flex: none;
     padding: 0;
@@ -65,7 +66,30 @@
     border: none;
     background: none;
     border-radius: 50%;
+}
+
+.player-avatar-btn {
     cursor: pointer;
+}
+
+.player-avatar-static {
+    width: 28px;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    background: #2a2a2a;
+    color: var(--text-muted);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.player-score.active .player-avatar-static {
+    color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(255, 204, 0, 0.7);
+}
+
+.player-avatar-cpu {
+    width: 16px;
+    height: 16px;
 }
 
 .player-avatar {
@@ -85,6 +109,10 @@
 @container game-header (min-width: 800px) {
     .player-avatar-btn {
         display: block;
+    }
+
+    .player-avatar-static {
+        display: inline-flex;
     }
 }
 
@@ -107,8 +135,18 @@
     transition: text-decoration-color 0.15s;
 }
 
+.player-name.static {
+    max-width: 160px;
+    cursor: default;
+    text-decoration: none;
+}
+
 .player-name:hover {
     text-decoration-color: currentColor;
+}
+
+.player-name.static:hover {
+    text-decoration-color: transparent;
 }
 
 .player-score.active .player-name {

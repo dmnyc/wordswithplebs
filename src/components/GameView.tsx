@@ -1,7 +1,10 @@
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import type { BoardTile, TilePlacement } from "../types/game";
+import type { PracticeDifficulty } from "../prizes/ledger";
 import { useGame } from "../hooks/useGame";
+import { usePracticeGame } from "../hooks/usePracticeGame";
 import { useWallet } from "../hooks/useWallet";
+import { getComputerLabel } from "../practice/practiceStore";
 import { getCurrentUser } from "../nostr/client";
 import {
   fetchGameThread,
@@ -107,6 +110,9 @@ export interface ThreadRequest {
 interface GameViewProps {
   gameId: string;
   opponentPubkey: string;
+  /** Set for local Practice games against the computer. */
+  practiceDifficulty?: PracticeDifficulty;
+  onStartPractice?: (difficulty: PracticeDifficulty) => void;
   /** Open the thread at this post, e.g. from a notification. */
   threadRequest?: ThreadRequest;
   onOpenPrizeTiles?: () => void;
@@ -139,6 +145,8 @@ const BINGO_CELEBRATION_MS = 2200;
 export function GameView({
   gameId,
   opponentPubkey,
+  practiceDifficulty,
+  onStartPractice,
   threadRequest,
   onOpenPrizeTiles,
   onShareGame: _onShareGame,
@@ -150,23 +158,39 @@ export function GameView({
   onZapSent,
 }: GameViewProps) {
   void _onShareGame; // Reserved for share UI
-  const {
-    gameState,
-    playerRack,
-    isMyTurn,
-    isLoading,
-    error,
-    loadGame,
-    makeMove,
-    pass,
-    exchange,
-    validateMove,
-    resign,
-    declareAbandoned,
-    deleteGame,
-    repairRack,
-    repairBonusWords,
-  } = useGame();
+  const isPractice = practiceDifficulty !== undefined;
+
+  const handleComputerAction = useCallback(
+    (message: string) => {
+      onToast?.(message, "info");
+    },
+    [onToast],
+  );
+
+  const nostrGame = useGame();
+  const practiceGame = usePracticeGame({
+    enabled: isPractice,
+    gameId,
+    difficulty: practiceDifficulty,
+    onComputerAction: handleComputerAction,
+  });
+
+  const gameState = isPractice ? practiceGame.gameState : nostrGame.gameState;
+  const playerRack = isPractice ? practiceGame.playerRack : nostrGame.playerRack;
+  const isMyTurn = isPractice ? practiceGame.isMyTurn : nostrGame.isMyTurn;
+  const isLoading = isPractice ? practiceGame.isLoading : nostrGame.isLoading;
+  const error = isPractice ? practiceGame.error : nostrGame.error;
+  const loadGame = nostrGame.loadGame;
+  const makeMove = isPractice ? practiceGame.makeMove : nostrGame.makeMove;
+  const pass = isPractice ? practiceGame.pass : nostrGame.pass;
+  const exchange = isPractice ? practiceGame.exchange : nostrGame.exchange;
+  const validateMove = isPractice ? practiceGame.validateMove : nostrGame.validateMove;
+  const resign = isPractice ? practiceGame.resign : nostrGame.resign;
+  const declareAbandoned = nostrGame.declareAbandoned;
+  const deleteGame = nostrGame.deleteGame;
+  const repairRack = nostrGame.repairRack;
+  const repairBonusWords = nostrGame.repairBonusWords;
+  const activePracticeDifficulty = practiceGame.difficulty;
 
   const [pendingPlacements, setPendingPlacements] = useState<TilePlacement[]>(
     [],
@@ -293,15 +317,17 @@ export function GameView({
     schedulePostMoveShare(CELEBRATION_PAUSE_MS);
   }, [schedulePostMoveShare]);
 
-  const opponentLabel = opponentDisplayName || "Opponent";
+  const opponentLabel = isPractice
+    ? getComputerLabel(activePracticeDifficulty)
+    : opponentDisplayName || "Opponent";
   const opponentNpub = useMemo(() => {
-    if (!opponentPubkey) return "";
+    if (isPractice || !opponentPubkey) return "";
     try {
       return nip19.npubEncode(opponentPubkey);
     } catch {
       return opponentPubkey;
     }
-  }, [opponentPubkey]);
+  }, [isPractice, opponentPubkey]);
 
   const user = getCurrentUser();
   const myPubkey = user?.pubkey || "";
@@ -330,15 +356,15 @@ export function GameView({
   );
 
   const opponentDecay = useMemo(() => {
-    if (!gameState || isMyTurn || gameState.meta.status !== "active") {
+    if (isPractice || !gameState || isMyTurn || gameState.meta.status !== "active") {
       return null;
     }
     if (!lastMoveUpdatedAt) return null;
     return getDecayTier(lastMoveUpdatedAt);
-  }, [gameState, isMyTurn, lastMoveUpdatedAt]);
+  }, [isPractice, gameState, isMyTurn, lastMoveUpdatedAt]);
 
   const canNudgeOpponent = Boolean(
-    opponentDecay && opponentDecay.tier !== "fresh",
+    !isPractice && opponentDecay && opponentDecay.tier !== "fresh",
   );
 
   const nudgeCooldowns = useSyncExternalStore(
@@ -361,7 +387,7 @@ export function GameView({
   }, [isOpponentNudgeOnCooldown, nudgeCooldowns]);
 
   useEffect(() => {
-    if (!gameState) return;
+    if (isPractice || !gameState) return;
     const history = Array.isArray(gameState.scoring?.history)
       ? gameState.scoring.history
       : [];
@@ -379,12 +405,14 @@ export function GameView({
       winner: gameState.meta.winner,
     });
   }, [
+    isPractice,
     gameId,
     gameState,
     lastMoveUpdatedAt,
   ]);
 
   const gameThreadContext = useMemo<GameThreadContext | undefined>(() => {
+    if (isPractice) return undefined;
     const playerOne = gameState?.meta.playerOne;
     if (!gameId || !playerOne) return undefined;
     return {
@@ -392,7 +420,7 @@ export function GameView({
       playerOne,
       playerTwo: gameState?.meta.playerTwo || opponentPubkey || undefined,
     };
-  }, [gameId, gameState?.meta.playerOne, gameState?.meta.playerTwo, opponentPubkey]);
+  }, [isPractice, gameId, gameState?.meta.playerOne, gameState?.meta.playerTwo, opponentPubkey]);
 
   const currentGameScore = useMemo<GameScorePreview | null>(() => {
     if (!gameState || !myPubkey) return null;
@@ -515,8 +543,9 @@ export function GameView({
 
   useEffect(() => {
     let canceled = false;
-    if (!opponentPubkey) {
+    if (isPractice || !opponentPubkey) {
       setOpponentDisplayName(null);
+      setOpponentPicture(null);
       return;
     }
     fetchProfile(opponentPubkey)
@@ -534,7 +563,7 @@ export function GameView({
     return () => {
       canceled = true;
     };
-  }, [opponentPubkey]);
+  }, [isPractice, opponentPubkey]);
 
   useEffect(() => {
     if (!myPubkey) return;
@@ -563,10 +592,11 @@ export function GameView({
   const appLink = useMemo(() => buildShareLink(), []);
 
   useEffect(() => {
+    if (isPractice) return;
     const url = new URL(window.location.href);
     url.searchParams.set("gameId", gameId);
     window.history.replaceState({}, "", url.toString());
-  }, [gameId]);
+  }, [isPractice, gameId]);
 
   const victoryCelebrationRef = useRef<number | null>(null);
   useEffect(() => {
@@ -598,25 +628,30 @@ export function GameView({
       // Don't show modal again if user already saw it
       const alreadySeen = isGameOverSeen(gameId);
 
-      // Mark modal as seen and dismiss from lobby
+      // Mark modal as seen and (for people games) dismiss from lobby
       addGameOverSeen(gameId);
-      addDismissedGame(gameId);
+      if (!isPractice) {
+        addDismissedGame(gameId);
+      }
 
       if (alreadySeen) return;
 
       const iWon = gameState.meta.winner === myPubkey;
       if (iWon) {
         setShowVictoryCelebration(true);
-        victoryCelebrationRef.current = window.setTimeout(() => {
-          setShowVictoryCelebration(false);
-          setShowGameOverModal(true);
-          victoryCelebrationRef.current = null;
-        }, 8000);
+        victoryCelebrationRef.current = window.setTimeout(
+          () => {
+            setShowVictoryCelebration(false);
+            setShowGameOverModal(true);
+            victoryCelebrationRef.current = null;
+          },
+          isPractice ? 3000 : 8000,
+        );
       } else {
         setShowGameOverModal(true);
       }
     }
-  }, [gameState?.meta.status, gameId, myPubkey]);
+  }, [gameState?.meta.status, gameId, isPractice, myPubkey]);
 
   useEffect(() => {
     return () => {
@@ -652,7 +687,7 @@ export function GameView({
     setZapTotals(null);
   }, [gameId]);
   useEffect(() => {
-    if (!gameEnded || !gameThreadContext?.playerTwo || !myPubkey) return;
+    if (isPractice || !gameEnded || !gameThreadContext?.playerTwo || !myPubkey) return;
     let canceled = false;
     fetchGameZapTotals(gameThreadContext, myPubkey)
       .then((totals) => {
@@ -666,9 +701,10 @@ export function GameView({
     return () => {
       canceled = true;
     };
-  }, [gameEnded, gameThreadContext, myPubkey, showGameOverModal]);
+  }, [isPractice, gameEnded, gameThreadContext, myPubkey, showGameOverModal]);
 
   const zapExchange = useMemo<GameZapExchange | null>(() => {
+    if (isPractice) return null;
     if (devOverride) return DEV_ZAP_EXCHANGE;
     if (!zapTotals || zapTotals.count === 0 || !myPubkey || !opponentPubkey) return null;
     const none = { sats: 0, count: 0 };
@@ -678,7 +714,7 @@ export function GameView({
       mine: zapTotals.bySender[myPubkey.toLowerCase()] ?? none,
       theirs: zapTotals.bySender[opponentPubkey.toLowerCase()] ?? none,
     };
-  }, [devOverride, myPubkey, opponentPubkey, zapTotals]);
+  }, [isPractice, devOverride, myPubkey, opponentPubkey, zapTotals]);
   useEffect(() => {
     // Allow syncing to empty rack when game has ended (player went out)
     if (playerRack.length === 0 && !gameEnded) return;
@@ -694,7 +730,7 @@ export function GameView({
 
   // Detect opponent's achievement when our turn begins
   useEffect(() => {
-    if (!gameState || !isMyTurn) return;
+    if (isPractice || !gameState || !isMyTurn) return;
 
     const currentTurnIndex = gameState.turn.index;
     if (lastAchievementTurnRef.current === currentTurnIndex) return;
@@ -721,14 +757,15 @@ export function GameView({
         setPendingAchievement(achievement);
       }
     }
-  }, [gameState, isMyTurn, myPubkey]);
+  }, [isPractice, gameState, isMyTurn, myPubkey]);
 
   // Load game on mount / when gameId or opponentPubkey changes
   useEffect(() => {
+    if (isPractice) return;
     if (gameId && opponentPubkey) {
       loadGame(gameId, opponentPubkey).catch(() => {});
     }
-  }, [gameId, opponentPubkey, loadGame]);
+  }, [isPractice, gameId, opponentPubkey, loadGame]);
 
   // Available tiles in rack (excluding placed ones)
   const availableRack = useMemo(() => {
@@ -967,7 +1004,9 @@ export function GameView({
 
     const result = await makeMove(pendingPlacements);
     if (result.valid) {
-      onToast?.("Move synced", "info");
+      if (!isPractice) {
+        onToast?.("Move synced", "info");
+      }
       setPendingPlacements([]);
 
       // Cancel any leftover post-move timers before starting the new sequence.
@@ -985,8 +1024,10 @@ export function GameView({
       }
 
       triggerWordScorePop(points);
-      setPendingMoveSummary(moveSummary);
-      pendingPostMoveShareRef.current = true;
+      if (!isPractice) {
+        setPendingMoveSummary(moveSummary);
+        pendingPostMoveShareRef.current = true;
+      }
 
       const bonusWords = validation.bonusWords ?? [];
       const hasBonus = bonusWords.length > 0;
@@ -997,16 +1038,16 @@ export function GameView({
       const zapSquareBonus = openingWord ? 0 : (validation.zapBonus ?? 0);
 
       // After an intro celebration, hand off after a breathing pause to either
-      // the Bonus Word celebration or the Turn Share modal.
+      // the Bonus Word celebration or (in people games) the Turn Share modal.
       const continueAfterIntro = () => {
-        if (!pendingPostMoveShareRef.current) return;
+        if (!isPractice && !pendingPostMoveShareRef.current) return;
         if (hasBonus) {
           bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
             bonusCelebrationTimeoutRef.current = null;
-            if (!pendingPostMoveShareRef.current) return;
+            if (!isPractice && !pendingPostMoveShareRef.current) return;
             setBonusCelebration({ open: true, words: bonusWords, points });
           }, CELEBRATION_PAUSE_MS);
-        } else {
+        } else if (!isPractice) {
           schedulePostMoveShare(CELEBRATION_PAUSE_MS);
         }
       };
@@ -1014,7 +1055,7 @@ export function GameView({
       if (wasBingo) {
         // Zapathon outranks the zap square burst; it plays alone.
         setShowBingoCelebration(true);
-        triggerZapAnimation();
+        if (!isPractice) triggerZapAnimation();
         bingoTimeoutRef.current = window.setTimeout(() => {
           setShowBingoCelebration(false);
           bingoTimeoutRef.current = null;
@@ -1022,7 +1063,7 @@ export function GameView({
         }, BINGO_CELEBRATION_MS);
       } else if (zapSquareBonus > 0) {
         setZapSquarePoints(zapSquareBonus);
-        triggerZapAnimation();
+        if (!isPractice) triggerZapAnimation();
         bingoTimeoutRef.current = window.setTimeout(() => {
           setZapSquarePoints(null);
           bingoTimeoutRef.current = null;
@@ -1033,10 +1074,10 @@ export function GameView({
         // Bonus Word celebration. Turn Share opens cleanly in onExited after a pause.
         bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
           bonusCelebrationTimeoutRef.current = null;
-          if (!pendingPostMoveShareRef.current) return;
+          if (!isPractice && !pendingPostMoveShareRef.current) return;
           setBonusCelebration({ open: true, words: bonusWords, points });
         }, BONUS_INTRO_DELAY_MS);
-      } else {
+      } else if (!isPractice) {
         schedulePostMoveShare(POST_MOVE_MODAL_DELAY_MS);
       }
     }
@@ -1046,8 +1087,10 @@ export function GameView({
     gameState?.meta.playerOne,
     gameState?.scoring.p1Score,
     gameState?.scoring.p2Score,
+    isPractice,
     makeMove,
     myPubkey,
+    onToast,
     pendingPlacements,
     schedulePostMoveShare,
     triggerWordScorePop,
@@ -1078,6 +1121,7 @@ export function GameView({
     // Later turns: the move snapshot, for moves only.
     const challenge = Boolean(summary?.isFirstMove);
     if (
+      isPractice ||
       !summary ||
       showVictoryCelebration ||
       showGameOverModal ||
@@ -1147,6 +1191,7 @@ export function GameView({
       if (src) URL.revokeObjectURL(src);
     };
   }, [
+    isPractice,
     pendingMoveSummary,
     showVictoryCelebration,
     showGameOverModal,
@@ -1162,7 +1207,13 @@ export function GameView({
     const status = devOverride?.status ?? gameState?.meta.status;
     const won = winner === myPubkey;
     const tied = status === "completed" && !winner;
-    if (!showGameOverModal || !gameState || !(won || tied) || !getMoveCardsEnabled()) {
+    if (
+      isPractice ||
+      !showGameOverModal ||
+      !gameState ||
+      !(won || tied) ||
+      !getMoveCardsEnabled()
+    ) {
       setResultImage(null);
       setResultImageStatus("none");
       return;
@@ -1213,6 +1264,7 @@ export function GameView({
       if (src) URL.revokeObjectURL(src);
     };
   }, [
+    isPractice,
     showGameOverModal,
     gameState,
     devOverride,
@@ -1457,19 +1509,21 @@ export function GameView({
         `Exchanged ${tilesToExchange.length} tile${tilesToExchange.length === 1 ? "" : "s"}`,
         "success",
       );
-      const isPlayerOne = gameState?.meta.playerOne === myPubkey;
-      const p1Score = gameState?.scoring.p1Score || 0;
-      const p2Score = gameState?.scoring.p2Score || 0;
-      setPendingMoveSummary({
-        word: "Turn completed",
-        points: 0,
-        myScore: isPlayerOne ? p1Score : p2Score,
-        opponentScore: isPlayerOne ? p2Score : p1Score,
-        isFirstMove: (gameState?.turn.index ?? 0) === 0,
-        kind: "skip",
-        skipReason: "swap",
-      });
-      setShowZapModal(true);
+      if (!isPractice) {
+        const isPlayerOne = gameState?.meta.playerOne === myPubkey;
+        const p1Score = gameState?.scoring.p1Score || 0;
+        const p2Score = gameState?.scoring.p2Score || 0;
+        setPendingMoveSummary({
+          word: "Turn completed",
+          points: 0,
+          myScore: isPlayerOne ? p1Score : p2Score,
+          opponentScore: isPlayerOne ? p2Score : p1Score,
+          isFirstMove: (gameState?.turn.index ?? 0) === 0,
+          kind: "skip",
+          skipReason: "swap",
+        });
+        setShowZapModal(true);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Exchange failed";
       onToast?.(message, "error");
@@ -1477,7 +1531,7 @@ export function GameView({
 
     setExchangeMode(false);
     setExchangeSelection([]);
-  }, [exchangeSelection, availableRack, exchange, onToast, gameState]);
+  }, [exchangeSelection, availableRack, exchange, onToast, gameState, isPractice, myPubkey]);
 
   const handleCopyLink = useCallback(async () => {
     try {
@@ -1873,6 +1927,7 @@ export function GameView({
 
   const handleForfeit = useCallback(() => {
     if (
+      !isPractice &&
       !isMyTurn &&
       gameState &&
       lastMoveUpdatedAt > 0 &&
@@ -1882,7 +1937,7 @@ export function GameView({
     } else {
       setConfirmAction("forfeit");
     }
-  }, [isMyTurn, gameState, lastMoveUpdatedAt]);
+  }, [isPractice, isMyTurn, gameState, lastMoveUpdatedAt]);
 
   const handleDeleteGame = useCallback(() => {
     if (!isCreator) return;
@@ -1904,7 +1959,9 @@ export function GameView({
     if (confirmAction === "pass") {
       return {
         title: "Pass your turn?",
-        message: "You'll skip this turn and your opponent can play.",
+        message: isPractice
+          ? "You'll skip this turn and the computer will play."
+          : "You'll skip this turn and your opponent can play.",
         confirmLabel: "Pass turn",
         tone: "danger",
         showCancel: true,
@@ -1930,7 +1987,7 @@ export function GameView({
       };
     }
     return null;
-  }, [confirmAction, isMyTurn]);
+  }, [confirmAction, isMyTurn, isPractice]);
   // Keep the last dialog's content on screen while it animates out.
   const [lastConfirm, setLastConfirm] = useState(confirmConfig);
   useEffect(() => {
@@ -1950,19 +2007,21 @@ export function GameView({
         await pass();
         onToast?.("Turn passed", "info");
         setPendingPlacements([]);
-        const isPlayerOne = gameState?.meta.playerOne === myPubkey;
-        const p1Score = gameState?.scoring.p1Score || 0;
-        const p2Score = gameState?.scoring.p2Score || 0;
-        setPendingMoveSummary({
-          word: "Turn completed",
-          points: 0,
-          myScore: isPlayerOne ? p1Score : p2Score,
-          opponentScore: isPlayerOne ? p2Score : p1Score,
-          isFirstMove: (gameState?.turn.index ?? 0) === 0,
-          kind: "skip",
-          skipReason: "pass",
-        });
-        setShowZapModal(true);
+        if (!isPractice) {
+          const isPlayerOne = gameState?.meta.playerOne === myPubkey;
+          const p1Score = gameState?.scoring.p1Score || 0;
+          const p2Score = gameState?.scoring.p2Score || 0;
+          setPendingMoveSummary({
+            word: "Turn completed",
+            points: 0,
+            myScore: isPlayerOne ? p1Score : p2Score,
+            opponentScore: isPlayerOne ? p2Score : p1Score,
+            isFirstMove: (gameState?.turn.index ?? 0) === 0,
+            kind: "skip",
+            skipReason: "pass",
+          });
+          setShowZapModal(true);
+        }
       }
       if (confirmAction === "abandon") {
         await declareAbandoned();
@@ -1984,6 +2043,8 @@ export function GameView({
     confirmAction,
     declareAbandoned,
     deleteGame,
+    isPractice,
+    myPubkey,
     onToast,
     resign,
     pass,
@@ -2180,59 +2241,75 @@ export function GameView({
           }}
           tilesRemaining={gameState.tileBag.length}
           currentUserPubkey={myPubkey}
-          walletConnected={isWalletConnected}
-          onShare={handleCopyLink}
+          walletConnected={isPractice ? false : isWalletConnected}
+          practiceOpponentLabel={isPractice ? opponentLabel : undefined}
+          onShare={isPractice ? undefined : handleCopyLink}
           onShowHistory={() => setShowHistoryModal(true)}
           moveCount={gameState.scoring.history.length}
           onShowRules={() => setShowRulesModal(true)}
-          onShowRelays={onOpenRelayList}
+          onShowRelays={isPractice ? undefined : onOpenRelayList}
           onShowThread={
-            gameThreadContext ? () => setShowThreadModal(true) : undefined
+            !isPractice && gameThreadContext
+              ? () => setShowThreadModal(true)
+              : undefined
           }
-          threadPostCount={gameThread?.postCount ?? 0}
-          threadUnreadCount={threadUnread}
-          onRefresh={() => loadGame(gameId, opponentPubkey)}
+          threadPostCount={isPractice ? 0 : (gameThread?.postCount ?? 0)}
+          threadUnreadCount={isPractice ? 0 : threadUnread}
+          onRefresh={isPractice ? undefined : () => loadGame(gameId, opponentPubkey)}
           onForfeit={
             gameState.meta.status === "active" ? handleForfeit : undefined
           }
           forfeitDisabled={isLoading}
           onBackToLobby={onBackToLobby}
           otherWaitingGamesCount={otherWaitingGamesCount}
-          onZapUser={(pubkey, amount, message) => {
-            zapUser({
-              recipientPubkey: pubkey,
-              amountSats: amount,
-              gameId,
-              gameAddress,
-              moveDescription: message,
-            })
-              .then(() => {
-                triggerZapAnimation();
-                onToast?.(
-                  `Sent ${amount} sat${amount === 1 ? "" : "s"}!`,
-                  "success",
-                );
-              })
-              .catch((err) => {
-                const msg = err instanceof Error ? err.message : "Zap failed";
-                onToast?.(`Zap failed: ${msg}`, "error");
-              });
-          }}
-          onOpenWalletSettings={onOpenWalletSettings}
+          onZapUser={
+            isPractice
+              ? undefined
+              : (pubkey, amount, message) => {
+                  zapUser({
+                    recipientPubkey: pubkey,
+                    amountSats: amount,
+                    gameId,
+                    gameAddress,
+                    moveDescription: message,
+                  })
+                    .then(() => {
+                      triggerZapAnimation();
+                      onToast?.(
+                        `Sent ${amount} sat${amount === 1 ? "" : "s"}!`,
+                        "success",
+                      );
+                    })
+                    .catch((err) => {
+                      const msg = err instanceof Error ? err.message : "Zap failed";
+                      onToast?.(`Zap failed: ${msg}`, "error");
+                    });
+                }
+          }
+          onOpenWalletSettings={isPractice ? undefined : onOpenWalletSettings}
         />
 
         {gameState.meta.status !== "active" && (
           <div className="game-status">
             {gameState.meta.status === "completed" ? (
               <span className="status-completed">
-                Game Over! Winner:{" "}
-                {gameState.meta.winner === myPubkey ? "You!" : "Opponent"}
+                {gameState.meta.winner
+                  ? `Game Over! Winner: ${
+                      gameState.meta.winner === myPubkey
+                        ? "You!"
+                        : isPractice
+                          ? opponentLabel
+                          : "Opponent"
+                    }`
+                  : "Game Over! It's a tie!"}
               </span>
             ) : gameState.meta.status === "abandoned" && gameState.meta.winner ? (
               <span className="status-completed">
                 {gameState.meta.winner === myPubkey
                   ? "You win by forfeit!"
-                  : "You lose — opponent wins by forfeit"}
+                  : isPractice
+                    ? `You forfeited — ${opponentLabel} wins`
+                    : "You lose — opponent wins by forfeit"}
               </span>
             ) : gameState.meta.status === "abandoned" ? (
               <span className="status-abandoned">Game Abandoned</span>
@@ -2294,7 +2371,7 @@ export function GameView({
         isLoading={isLoading}
         isMyTurn={isMyTurn}
         gameOver={gameState.meta.status !== "active"}
-        canNudge={canNudgeOpponent}
+        canNudge={isPractice ? false : canNudgeOpponent}
         nudgeDisabled={isOpponentNudgeOnCooldown}
         nudgeLabel={
           isOpponentNudgeOnCooldown
@@ -2308,12 +2385,17 @@ export function GameView({
             ? `Already nudged ${opponentLabel} — available in ${formatNudgeCooldown(opponentNudgeCooldownMs)}`
             : "Send a nudge to your opponent"
         }
+        waitingLabel={isPractice ? "Computer thinking..." : undefined}
         pendingScore={validation?.score}
         onPlay={handlePlay}
-        onNudge={() => {
-          if (isOpponentNudgeOnCooldown) return;
-          setShowNudgeModal(true);
-        }}
+        onNudge={
+          isPractice
+            ? undefined
+            : () => {
+                if (isOpponentNudgeOnCooldown) return;
+                setShowNudgeModal(true);
+              }
+        }
         onPass={handlePass}
         onExchange={handleExchange}
         onClear={handleClear}
@@ -2323,7 +2405,7 @@ export function GameView({
 
       <TileBagInspector tileBag={gameState.tileBag} />
 
-      {showNudgeModal && opponentDecay && opponentPubkey && (
+      {!isPractice && showNudgeModal && opponentDecay && opponentPubkey && (
         <NudgeModal
           open={showNudgeModal}
           opponentName={opponentLabel}
@@ -2368,7 +2450,7 @@ export function GameView({
         />
       )}
 
-      {pendingMoveSummary && !showVictoryCelebration && !showGameOverModal && (
+      {!isPractice && pendingMoveSummary && !showVictoryCelebration && !showGameOverModal && (
         <ZapNudgeModal
           open={showZapModal}
           word={pendingMoveSummary.word}
@@ -2439,31 +2521,40 @@ export function GameView({
       {(gameState.meta.status !== "active" || devOverride) && (
         <GameOverModal
           open={showGameOverModal}
+          isPractice={isPractice}
+          practiceDifficulty={isPractice ? activePracticeDifficulty : undefined}
+          onPlayAgain={isPractice ? onStartPractice : undefined}
           onOpenPrizeTiles={onOpenPrizeTiles}
           opponentLabel={opponentLabel}
-          walletConnected={isWalletConnected}
+          walletConnected={isPractice ? false : isWalletConnected}
           winner={devOverride?.winner ?? gameState.meta.winner}
           myPubkey={myPubkey}
           gameStatus={devOverride?.status ?? gameState.meta.status}
           scores={devOverride?.scores ?? gameEndScores}
           gameStats={devOverride?.stats ?? gameEndStats}
           sharePreview={
-            devOverride
-              ? devOverride.winner === myPubkey
-                ? `I just won ${devOverride.scores.my} to ${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps! 🏆⚡\n\nBest word: QUARTZ (68 pts)\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
-                : devOverride.status === "completed" && !devOverride.winner
-                  ? `🤝⚡ Tied ${devOverride.scores.my}-${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps!\n\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
-                  : undefined
-              : sharePreview
+            isPractice
+              ? undefined
+              : devOverride
+                ? devOverride.winner === myPubkey
+                  ? `I just won ${devOverride.scores.my} to ${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps! 🏆⚡\n\nBest word: QUARTZ (68 pts)\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
+                  : devOverride.status === "completed" && !devOverride.winner
+                    ? `🤝⚡ Tied ${devOverride.scores.my}-${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps!\n\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
+                    : undefined
+                : sharePreview
           }
           myPicture={myPicture}
-          opponentPicture={opponentPicture}
+          opponentPicture={isPractice ? null : opponentPicture}
           authorName={myDisplayName}
-          mentionNames={opponentPubkey ? { [opponentPubkey]: opponentLabel } : undefined}
+          mentionNames={
+            !isPractice && opponentPubkey
+              ? { [opponentPubkey]: opponentLabel }
+              : undefined
+          }
           previewLink={leaderboardEnabled ? GAMESTR_LINK_PLACEHOLDER : appLink}
-          resultImage={resultImage}
-          resultImageStatus={resultImageStatus}
-          onUploadResultImage={uploadResultImage}
+          resultImage={isPractice ? null : resultImage}
+          resultImageStatus={isPractice ? "none" : resultImageStatus}
+          onUploadResultImage={isPractice ? undefined : uploadResultImage}
           onClose={() => {
             setShowGameOverModal(false);
             setDevOverride(null);
@@ -2471,7 +2562,9 @@ export function GameView({
             setShowZapModal(false);
             setPendingMoveSummary(null);
             // Mark game as dismissed so it hides from lobby
-            addDismissedGame(gameId);
+            if (!isPractice) {
+              addDismissedGame(gameId);
+            }
           }}
           onSendZap={handleSendGgZap}
           onShareResult={handleShareResult}
@@ -2479,15 +2572,21 @@ export function GameView({
             setShowGameOverModal(false);
             onOpenCreatorZap?.(() => setShowGameOverModal(true));
           }}
-          onOpenWalletSettings={onOpenWalletSettings}
-          leaderboardEnabled={leaderboardEnabled && !isGamePublished(gameId)}
+          onOpenWalletSettings={isPractice ? undefined : onOpenWalletSettings}
+          leaderboardEnabled={
+            !isPractice && leaderboardEnabled && !isGamePublished(gameId)
+          }
           onToggleLeaderboard={handleToggleLeaderboard}
-          onPublishLeaderboard={isGamePublished(gameId) ? undefined : handlePublishLeaderboard}
-          zapExchange={zapExchange}
+          onPublishLeaderboard={
+            isPractice || isGamePublished(gameId)
+              ? undefined
+              : handlePublishLeaderboard
+          }
+          zapExchange={isPractice ? null : zapExchange}
         />
       )}
 
-      {pendingAchievement && (
+      {!isPractice && pendingAchievement && (
         <AchievementModal
           achievement={pendingAchievement}
           opponentName={opponentLabel}
@@ -2559,21 +2658,23 @@ export function GameView({
         </div>
       )}
 
-      <GameThreadModal
-        open={showThreadModal}
-        onClose={() => {
-          setShowThreadModal(false);
-          setThreadFocusId(undefined);
-        }}
-        focusPostId={threadFocusId}
-        gameContext={gameThreadContext}
-        currentGameScore={currentGameScore}
-        gameThread={gameThread}
-        myPubkey={myPubkey}
-        opponentPubkey={opponentPubkey || undefined}
-        onThreadUpdated={setGameThread}
-        onToast={onToast}
-      />
+      {!isPractice && (
+        <GameThreadModal
+          open={showThreadModal}
+          onClose={() => {
+            setShowThreadModal(false);
+            setThreadFocusId(undefined);
+          }}
+          focusPostId={threadFocusId}
+          gameContext={gameThreadContext}
+          currentGameScore={currentGameScore}
+          gameThread={gameThread}
+          myPubkey={myPubkey}
+          opponentPubkey={opponentPubkey || undefined}
+          onThreadUpdated={setGameThread}
+          onToast={onToast}
+        />
+      )}
 
       <GameRulesModal
         open={showRulesModal}
@@ -2587,9 +2688,9 @@ export function GameView({
         myPubkey={myPubkey}
         myPicture={myPicture}
         opponentLabel={opponentLabel}
-        opponentPicture={opponentPicture}
-        gameThreadContext={gameThreadContext}
-        gameThread={gameThread}
+        opponentPicture={isPractice ? null : opponentPicture}
+        gameThreadContext={isPractice ? undefined : gameThreadContext}
+        gameThread={isPractice ? null : gameThread}
       />
 
 
@@ -2601,8 +2702,8 @@ export function GameView({
         onTriggerZapSquare={handleDevTriggerZapSquare}
         onTriggerBonusCelebration={handleDevTriggerBonusCelebration}
         onTriggerAchievement={setPendingAchievement}
-        onRepairRack={repairRack}
-        onRepairBonusWords={handleDevRepairBonusWords}
+        onRepairRack={isPractice ? undefined : repairRack}
+        onRepairBonusWords={isPractice ? undefined : handleDevRepairBonusWords}
         onPlaceBonusWord={handleDevPlaceBonusWord}
         onClearBonusWord={devBonusTiles ? handleDevClearBonusWord : undefined}
       />

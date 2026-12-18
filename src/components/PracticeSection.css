@@ -1,0 +1,207 @@
+.practice-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0 0 24px;
+    padding: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.practice-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.practice-header h2 {
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+    margin: 0;
+}
+
+.practice-subtitle {
+    font-size: 12px;
+    color: var(--text-muted, #9a9a9a);
+}
+
+.practice-resume-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(255, 204, 0, 0.08);
+    border: 1px solid rgba(255, 204, 0, 0.25);
+}
+
+.practice-resume-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.practice-resume-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.practice-resume-meta {
+    font-size: 12px;
+    color: #d6d6d6;
+    font-variant-numeric: tabular-nums;
+}
+
+.practice-resume-btn {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    color: #0b0b0b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.1s, box-shadow 0.15s;
+}
+
+.practice-resume-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(255, 204, 0, 0.22);
+}
+
+.practice-difficulties {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.practice-diff-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text, #f5f5f5);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.practice-diff-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.practice-diff-btn.selected {
+    background: rgba(255, 204, 0, 0.12);
+    border-color: rgba(255, 204, 0, 0.55);
+}
+
+.practice-diff-btn.locked {
+    opacity: 0.52;
+    cursor: not-allowed;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.practice-diff-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+}
+
+.practice-diff-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.practice-diff-btn.selected .practice-diff-name {
+    color: var(--accent, #ffcc00);
+}
+
+.practice-diff-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+.practice-diff-icon.locked {
+    color: var(--text-muted, #9a9a9a);
+}
+
+.practice-diff-icon.beaten {
+    color: var(--success, #68d391);
+}
+
+.practice-diff-status {
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--text-muted, #9a9a9a);
+}
+
+.practice-diff-btn.beaten .practice-diff-status {
+    color: var(--success, #68d391);
+}
+
+.practice-start-btn {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    color: #0b0b0b;
+    box-shadow: 0 8px 20px rgba(255, 204, 0, 0.14);
+    transition: transform 0.1s, box-shadow 0.15s, background-color 0.15s;
+}
+
+.practice-start-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 24px rgba(255, 204, 0, 0.22);
+}
+
+.practice-start-btn.secondary {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text, #f5f5f5);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: none;
+}
+
+.practice-start-btn.secondary:hover {
+    background: rgba(255, 255, 255, 0.13);
+    box-shadow: none;
+}
+
+@media (max-width: 440px) {
+    .practice-difficulties {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .practice-resume-btn,
+    .practice-diff-btn,
+    .practice-start-btn {
+        transition: none;
+    }
+    .practice-resume-btn:hover,
+    .practice-start-btn:hover {
+        transform: none;
+    }
+}
