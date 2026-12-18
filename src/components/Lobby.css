@@ -510,6 +510,7 @@
 }
 
 .wallet-prompt {
+    position: relative;
     text-align: center;
     padding: 16px 20px;
     margin-bottom: 24px;
@@ -517,6 +518,28 @@
     border: 1px solid rgba(255, 204, 0, 0.15);
     border-radius: 12px;
     animation: walletPromptGlow 2s ease-in-out infinite;
+}
+
+.wallet-prompt-close {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.5);
+    cursor: pointer;
+}
+
+.wallet-prompt-close:hover,
+.wallet-prompt-close:focus-visible {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
 }
 
 @keyframes walletPromptGlow {
