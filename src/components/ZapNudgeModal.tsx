@@ -338,9 +338,13 @@ export function ZapNudgeModal({
                     <input
                       ref={customInputRef}
                       className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
-                      type="number"
+                      // Text, not number: a number field changes its value on
+                      // mouse wheel, trackpad swipe and arrow keys, which made
+                      // it easy to zap a different amount by accident.
+                      type="text"
                       inputMode="numeric"
-                      min={1}
+                      pattern="[0-9]*"
+                      autoComplete="off"
                       placeholder="sats"
                       aria-label="Custom zap amount in sats"
                       value={customAmount}
