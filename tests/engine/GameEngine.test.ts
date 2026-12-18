@@ -292,4 +292,21 @@ describe('GameEngine', () => {
       expect(valid).toBe(false);
     });
   });
+
+  describe('deleteGame', () => {
+    it('deletes a game in progress', () => {
+      const state = GameEngine.initializeGame(player1, player2);
+      const deleted = GameEngine.deleteGame(state, player1);
+      expect(deleted.meta.status).toBe('deleted');
+      expect(deleted.meta.deletedBy).toBe(player1);
+    });
+
+    it('refuses a game that has ended', () => {
+      const state = GameEngine.initializeGame(player1, player2);
+      for (const status of ['completed', 'abandoned', 'deleted'] as const) {
+        const ended = { ...state, meta: { ...state.meta, status } };
+        expect(() => GameEngine.deleteGame(ended, player1)).toThrow(/already ended/);
+      }
+    });
+  });
 });

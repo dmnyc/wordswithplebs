@@ -57,6 +57,8 @@ import {
   getMoveCardsEnabled,
 } from "../settings/appSettings";
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
+import { PRIZE_TEST_BUILD, getPrizeLedger, markPrizesSent } from "../prizes/prizeStore";
+import { gamestrPrizeIds } from "../prizes/rules";
 import ZapNudgeModal from "./ZapNudgeModal";
 import { NudgeModal } from "./NudgeModal";
 import {
@@ -1674,7 +1676,18 @@ export function GameView({
     }
 
     try {
-      const eventId = await updateGamestrAfterGame(gameId, outcome, myScore, bestWord, bestWordScore);
+      // Prize tiles earned since the last score go out with this one. Test
+      // builds keep a separate ledger and never send prize IDs to Gamestr.
+      const prizeIds = PRIZE_TEST_BUILD ? [] : gamestrPrizeIds(getPrizeLedger());
+      const eventId = await updateGamestrAfterGame(
+        gameId,
+        outcome,
+        myScore,
+        bestWord,
+        bestWordScore,
+        prizeIds,
+      );
+      if (eventId && prizeIds.length > 0) markPrizesSent(prizeIds);
       onToast?.("Leaderboard updated!", "info");
       return eventId;
     } catch (err) {

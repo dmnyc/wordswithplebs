@@ -528,6 +528,8 @@ export async function deleteGameFromLobby(
   let lastError: Error | null = null;
 
   for (const event of sorted) {
+    // A deletion marker has nothing to decrypt; don't ask the signer.
+    if (isDeletionMarker(event)) continue;
     const players = getTagValues(event.tags, "p");
     if (players.length === 0 || !players.includes(userPubkey)) {
       continue;
@@ -535,30 +537,30 @@ export async function deleteGameFromLobby(
     const opponent = players.find((p) => p !== userPubkey) || "";
     if (!opponent) continue;
 
+    let state: GameState;
     try {
       const decryptKey = event.pubkey === userPubkey ? opponent : event.pubkey;
-      const state = await decryptGameState<GameState>(
-        decryptKey,
-        event.content,
-      );
-
-      if (state.meta.playerOne !== userPubkey) {
-        throw new Error("Only the game creator can delete this game");
-      }
-
-      const newState = GameEngine.deleteGame(state, userPubkey);
-      const sync = new NostrSync(gameId, opponent);
-      await sync.publishGameState(newState, event.id);
-      await sync.publishDeletionForGame(
-        `Deleted Words With Zaps game ${gameId}`,
-      );
-      optimisticGameStatusUpdated(userPubkey, gameId, "deleted", {
-        deletedBy: userPubkey,
-      });
-      return;
+      state = await decryptGameState<GameState>(decryptKey, event.content);
     } catch (err) {
+      // Can't read this one: try the next newest.
       lastError = err instanceof Error ? err : new Error(String(err));
+      continue;
     }
+
+    // The newest readable state decides. Never fall back to an older one: an
+    // ended game would otherwise be deleted from a state before it ended.
+    if (state.meta.playerOne !== userPubkey) {
+      throw new Error("Only the game creator can delete this game");
+    }
+
+    const newState = GameEngine.deleteGame(state, userPubkey);
+    const sync = new NostrSync(gameId, opponent);
+    await sync.publishGameState(newState, event.id);
+    await sync.publishDeletionForGame(`Deleted Words With Zaps game ${gameId}`);
+    optimisticGameStatusUpdated(userPubkey, gameId, "deleted", {
+      deletedBy: userPubkey,
+    });
+    return;
   }
 
   throw (
