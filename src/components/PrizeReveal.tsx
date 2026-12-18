@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { PRIZE_FAMILIES, levelLabel, prizeById } from "../prizes/catalog";
+import { PRIZE_FAMILIES, levelLabel, prizeById, type PrizeFamilyId } from "../prizes/catalog";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
+import PrizeShareModal from "./PrizeShareModal";
 import PrizeTile from "./PrizeTile";
 import "./PrizeReveal.css";
 
@@ -50,6 +51,7 @@ export function revealTiles(ids: string[]) {
 /** "New prize tile" on the end screen. */
 export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () => void }) {
   const tiles = useMemo(() => revealTiles(ids), [ids]);
+  const [sharing, setSharing] = useState<{ family: PrizeFamilyId; level: number } | null>(null);
   if (tiles.length === 0) return null;
   const visible = tiles.slice(0, MAX_SHOWN);
   const more = tiles.length - visible.length;
@@ -67,6 +69,14 @@ export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () 
             <span className="prize-reveal-name">{family.name}</span>
             <span className="prize-reveal-level">{levelLabel(family, level)}</span>
             <span className="prize-reveal-goal">{info.goal}</span>
+            <button
+              type="button"
+              className="prize-reveal-share"
+              onClick={() => setSharing({ family: family.id, level })}
+              aria-label={`Share ${family.name} ${levelLabel(family, level)}`}
+            >
+              Share
+            </button>
           </li>
         ))}
       </ul>
@@ -76,6 +86,14 @@ export function PrizeReveal({ ids, onOpenAll }: { ids: string[]; onOpenAll?: () 
         </button>
       ) : (
         more > 0 && <span className="prize-reveal-more">and {more} more</span>
+      )}
+      {sharing && (
+        <PrizeShareModal
+          open
+          family={sharing.family}
+          level={sharing.level}
+          onClose={() => setSharing(null)}
+        />
       )}
     </section>
   );

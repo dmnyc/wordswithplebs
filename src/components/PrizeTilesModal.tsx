@@ -3,8 +3,10 @@ import { PRIZE_FAMILIES, levelLabel, prizeById } from "../prizes/catalog";
 import { nextStep } from "../prizes/nextStep";
 import { computeProgress, earnedLevels } from "../prizes/rules";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
+import type { PrizeFamilyId } from "../prizes/catalog";
 import type { PrizeLedger } from "../prizes/ledger";
 import Modal from "./Modal";
+import PrizeShareModal from "./PrizeShareModal";
 import PrizeTile from "./PrizeTile";
 import "./PrizeTilesModal.css";
 
@@ -24,6 +26,8 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
   const progress = useMemo(() => computeProgress(ledger), [ledger]);
   const levels = useMemo(() => earnedLevels(ledger.earned), [ledger.earned]);
   const earnedCount = PRIZE_FAMILIES.reduce((sum, f) => sum + levels[f.id], 0);
+  // The tile being shared: a family at its highest earned level.
+  const [sharing, setSharing] = useState<{ family: PrizeFamilyId; level: number } | null>(null);
 
   // Families with prize tiles new since you last looked are marked "New"
   // while it's open; opening it counts as seeing them.
@@ -66,6 +70,16 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
                     <span className="prize-family-name">{family.name}</span>
                     {earned > 0 && (
                       <span className="prize-family-level-label">{levelLabel(family, earned)}</span>
+                    )}
+                    {earned > 0 && (
+                      <button
+                        type="button"
+                        className="prize-family-share"
+                        onClick={() => setSharing({ family: family.id, level: earned })}
+                        aria-label={`Share ${levelLabel(family, earned)} of ${family.name}`}
+                      >
+                        Share
+                      </button>
                     )}
                   </span>
                   <span className="prize-family-levels" aria-label={`${earned} of ${family.levels.length} levels`}>
@@ -117,6 +131,14 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
         Prize tiles are counted on your device from your own games, so this is the honor system.
         Cheating is possible, and it makes you a bad person.
       </p>
+      {sharing && (
+        <PrizeShareModal
+          open={open && sharing !== null}
+          family={sharing.family}
+          level={sharing.level}
+          onClose={() => setSharing(null)}
+        />
+      )}
     </Modal>
   );
 }

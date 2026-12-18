@@ -209,3 +209,17 @@
     padding-right: 10px;
     margin-right: -10px;
 }
+
+.prize-family-share {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.prize-family-share:hover {
+    text-decoration: underline;
+}

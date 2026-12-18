@@ -186,12 +186,12 @@ export function bonusCells(d: MoveCardData): Map<string, BonusRun> {
   return cells;
 }
 
-const FONT = '"Space Grotesk", "IBM Plex Sans", system-ui, sans-serif';
+export const FONT = '"Space Grotesk", "IBM Plex Sans", system-ui, sans-serif';
 /** The real tiles' face (Tile.css): bold Helvetica Neue, then Helvetica, then Arial. */
 const TILE_FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
-const BG = "#121212";
-const YELLOW = "#ffcc00";
-const MUTED = "#8a8a8a";
+export const BG = "#121212";
+export const YELLOW = "#ffcc00";
+export const MUTED = "#8a8a8a";
 
 /** Alt text for the image, for screen readers and the imeta tag. */
 export function moveCardAlt(d: MoveCardData): string {
@@ -208,7 +208,7 @@ const tileAt = (board: MoveCardData["board"], x: number, y: number) => {
   return typeof t === "string" ? { letter: t, isBlank: false } : { letter: t.letter, isBlank: !!t.isBlank };
 };
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -219,7 +219,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 /** CSS color-mix(in srgb, color p%, other) for #rrggbb colors. */
-function mix(color: string, p: number, other: "white" | "black"): string {
+export function mix(color: string, p: number, other: "white" | "black"): string {
   const t = other === "white" ? 255 : 0;
   const c = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
   return `rgb(${c.map((v) => Math.round(v * p + t * (1 - p))).join(", ")})`;
@@ -485,7 +485,7 @@ function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
 }
 
 /** Footer: the hashtag on the left edge, the site on the right edge. */
-function drawFooter(ctx: CanvasRenderingContext2D, left: number, right: number, y: number) {
+export function drawFooter(ctx: CanvasRenderingContext2D, left: number, right: number, y: number) {
   ctx.fillStyle = MUTED;
   ctx.font = `500 16px ${FONT}`;
   ctx.textBaseline = "alphabetic";
@@ -731,7 +731,7 @@ export function drawMoveCard(
   drawFooter(ctx, rx, rx + rw, H - 30);
 }
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+export function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);

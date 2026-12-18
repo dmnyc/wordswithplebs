@@ -121,3 +121,20 @@
         animation: none;
     }
 }
+
+.prize-reveal-share {
+    margin-top: 2px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    animation: prize-reveal-text 300ms var(--ease-smooth-out) both;
+    animation-delay: calc(450ms + var(--i, 0) * 160ms);
+}
+
+.prize-reveal-share:hover {
+    text-decoration: underline;
+}
