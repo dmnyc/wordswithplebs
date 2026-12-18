@@ -91,6 +91,13 @@ export class Dictionary {
   getWordCount(): number {
     return this.words.size;
   }
+
+  /**
+   * Read-only view of all loaded words (used lazily by the Practice move finder).
+   */
+  getWords(): ReadonlySet<string> {
+    return this.words;
+  }
 }
 
 // Singleton instance for the app
