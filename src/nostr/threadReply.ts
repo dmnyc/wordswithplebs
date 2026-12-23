@@ -94,6 +94,23 @@ export function rootOf(ev: ThreadEventRef): {
   };
 }
 
+/**
+ * The post an event answers, from its NIP-10 tags: the marked reply, else the
+ * marked root, else (the older style, without markers) the last `e` tag.
+ */
+export function parentOf(tags: string[][]): { id: string; pubkey?: string } | null {
+  const eTags = tags.filter((t) => t[0] === "e" && HEX_64_RE.test(t[1] || ""));
+  const parent =
+    eTags.find((t) => t[3] === "reply") ??
+    eTags.find((t) => t[3] === "root") ??
+    eTags.filter((t) => t[3] !== "mention").pop();
+  if (!parent) return null;
+  return {
+    id: parent[1].toLowerCase(),
+    pubkey: isPubkey(parent[4]) ? parent[4].toLowerCase() : undefined,
+  };
+}
+
 /** The game this event's thread is about, from its `a` tag, if any. */
 export function gameAddressOf(tags: string[][]): string | undefined {
   const prefix = `${GAME_KIND}:`;

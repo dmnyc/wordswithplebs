@@ -14,13 +14,29 @@
 
 .image-lightbox img {
     max-width: 100%;
+    min-height: 0;
     max-height: calc(100% - 56px);
     object-fit: contain;
     border-radius: 8px;
     cursor: zoom-out;
 }
 
+.image-lightbox-alt {
+    flex: none;
+    max-width: 640px;
+    max-height: 20vh;
+    margin: 0;
+    overflow-y: auto;
+    color: #dcdcdc;
+    font-size: 14px;
+    line-height: 1.45;
+    text-align: center;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .image-lightbox-bar {
+    flex: none;
     display: flex;
     gap: 10px;
 }
