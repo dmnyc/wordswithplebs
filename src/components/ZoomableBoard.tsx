@@ -31,6 +31,18 @@ const DOUBLE_TAP_SCALE = 2;
 const DRAG_SCALE = 2;
 const DRAG_ZOOM_MS = 180;
 const MOVE_THRESHOLD = 5;
+const ZOOM_HINT_KEY = "wwz_zoom_hint_seen";
+
+/** Show the zoom tips once per device, and only where fingers are the pointer. */
+function shouldShowZoomHint(): boolean {
+  try {
+    return (
+      window.matchMedia("(pointer: coarse)").matches && !localStorage.getItem(ZOOM_HINT_KEY)
+    );
+  } catch {
+    return false;
+  }
+}
 
 function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
   const dx = t1.clientX - t2.clientX;
@@ -55,6 +67,16 @@ export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoa
       typeof navigator !== "undefined" &&
       (navigator.maxTouchPoints > 0 || "ontouchstart" in window),
   );
+
+  const [showHint, setShowHint] = useState(shouldShowZoomHint);
+  const dismissHint = useCallback(() => {
+    setShowHint(false);
+    try {
+      localStorage.setItem(ZOOM_HINT_KEY, "1");
+    } catch {
+      /* It shows again next time. */
+    }
+  }, []);
 
   // Transform state — only updated on gesture end or throttled for re-render
   const [scale, setScale] = useState(1);
@@ -440,6 +462,11 @@ export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoa
     [applyTransform, clampPan, commitState],
   );
 
+  // Zooming in means they've got it.
+  useEffect(() => {
+    if (showHint && scale > 1) dismissHint();
+  }, [showHint, scale, dismissHint]);
+
   // Desktop: render children directly
   if (!isTouchDevice) {
     return <>{children}</>;
@@ -462,6 +489,29 @@ export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoa
       >
         {children}
       </div>
+      {showHint && (
+        <div className="zoom-hint" role="dialog" aria-label="Zooming the board">
+          <div className="zoom-hint-pinch" aria-hidden="true">
+            <i />
+            <i />
+          </div>
+          <p className="zoom-hint-title">Get a closer look</p>
+          <ul className="zoom-hint-list">
+            <li>
+              <b>Pinch</b> to zoom in or out
+            </li>
+            <li>
+              <b>Double-tap</b> to zoom in, and again to zoom out
+            </li>
+            <li>
+              <b>Drag</b> to move around while zoomed in
+            </li>
+          </ul>
+          <button type="button" className="zoom-hint-btn" onClick={dismissHint}>
+            Got it
+          </button>
+        </div>
+      )}
       {scale > 1 && (
         <button
           className="zoom-reset-btn"
