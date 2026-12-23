@@ -8,7 +8,8 @@
  * placed tiles back to the rack and Shuffle slides the rack tiles around.
  *
  *   &toast=0   hide the toast
- *   &turn=me   show the "Play Turn" state instead of waiting
+ *   &turn=me   show the "Play Turn" state instead of waiting, with the
+ *              opponent's last tiles (BASE) glowing
  */
 import { useState } from "react";
 import NavBar from "../components/NavBar";
@@ -35,6 +36,7 @@ const BOARD: Record<string, string | BoardTile> = {
   "5,8": "S",
   "6,8": "E",
 };
+const LAST_MOVE = new Set(["3,8", "4,8", "5,8", "6,8"]);
 const noop = () => {};
 const START_RACK = ["U", "I", "E", "BLANK", "S", "O", "I"];
 // Pre-placed so Clear has something to send home: a column down from BASE.
@@ -133,6 +135,7 @@ export default function LayoutDemo() {
             onRemoveTile={noop}
             onMoveTile={noop}
             disabled={!myTurn}
+            highlightCoords={myTurn ? LAST_MOVE : undefined}
           />
         </ZoomableBoard>
         <Rack
