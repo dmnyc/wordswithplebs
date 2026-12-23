@@ -10,6 +10,7 @@
  * TOUCH_DROP_EVENT.
  */
 
+import { aimDragZoom, endDragZoom, startDragZoom } from "./dragZoom";
 import { isPointInRackDragZone } from "./rackMotion";
 
 export type TileDragPayload =
@@ -59,6 +60,20 @@ export interface TouchDragOptions {
 const DRAG_THRESHOLD = 6;
 /** How far above the finger the lifted tile floats, so the finger doesn't hide it. */
 const LIFT = 40;
+/** The lift just above the rack, small enough to aim at the board's last row. */
+const LIFT_AT_RACK = 8;
+
+/**
+ * Lift for a finger at `y`. The rack sits right below the board, so with a full
+ * lift the finger would be on the rack before the tile reached the last row.
+ * The tile sinks toward the finger over the last stretch above the rack.
+ */
+export function liftAt(y: number, rackTop: number | null): number {
+  if (rackTop === null) return LIFT;
+  const gap = rackTop - y;
+  const t = Math.min(1, gap >= 0 ? gap / 60 : -gap / 20);
+  return LIFT_AT_RACK + (LIFT - LIFT_AT_RACK) * t;
+}
 const DROP_SELECTOR = "[data-cell], [data-rack-slot], [data-rack]";
 
 /**
@@ -70,11 +85,33 @@ export const nativeDragEnabled =
   typeof window.matchMedia !== "function" ||
   !window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 
+/** Directions to look for a square, straight ones first. */
+const NEARBY = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [-1, 1],
+  [1, -1],
+  [-1, -1],
+];
+
 function findDropTarget(x: number, y: number): HTMLElement | null {
   const el = document.elementFromPoint(x, y);
-  return el instanceof Element
-    ? (el.closest(DROP_SELECTOR) as HTMLElement | null)
-    : null;
+  if (!(el instanceof Element)) return null;
+  const target = el.closest<HTMLElement>(DROP_SELECTOR);
+  if (target || !el.closest(".board")) return target;
+  // On the board but between squares (or on its border): use the nearest one.
+  for (const r of [2, 4, 7, 10, 14, 20, 28]) {
+    for (const [dx, dy] of NEARBY) {
+      const near = document
+        .elementFromPoint(x + dx * r, y + dy * r)
+        ?.closest<HTMLElement>("[data-cell]");
+      if (near) return near;
+    }
+  }
+  return null;
 }
 
 interface Highlight {
@@ -164,6 +201,7 @@ export function attachTouchDrag(
   let sourceSize = 0;
   let boardSize: number | null = null;
   let ghostSize = 0;
+  let rackTop: number | null = null;
 
   const sizeGhost = (overBoard: boolean) => {
     if (!ghost) return;
@@ -180,29 +218,36 @@ export function attachTouchDrag(
     return null;
   };
 
+  const placeMarker = () => {
+    if (!marker || !highlighted) return;
+    const r = highlighted.el.getBoundingClientRect();
+    marker.style.transform = `translate(${r.left}px, ${r.top}px)`;
+    marker.style.width = `${r.width}px`;
+    marker.style.height = `${r.height}px`;
+  };
+
   const setHighlight = (target: HTMLElement | null) => {
     const next = target && active ? highlightFor(target, active.payload) : null;
     if (
       next?.el === highlighted?.el &&
       next?.classes.join() === highlighted?.classes.join()
-    )
+    ) {
+      placeMarker();
       return;
+    }
     highlighted?.el.classList.remove(...highlighted.classes);
     next?.el.classList.add(...next.classes);
     highlighted = next;
     sizeGhost(Boolean(next?.el.hasAttribute("data-cell")));
 
     if (next?.el.hasAttribute("data-cell")) {
-      const r = next.el.getBoundingClientRect();
       if (!marker) {
         marker = document.createElement("div");
         marker.className = "tile-drop-marker";
         marker.setAttribute("aria-hidden", "true");
         document.body.appendChild(marker);
       }
-      marker.style.transform = `translate(${r.left}px, ${r.top}px)`;
-      marker.style.width = `${r.width}px`;
-      marker.style.height = `${r.height}px`;
+      placeMarker();
     } else {
       marker?.remove();
       marker = null;
@@ -214,12 +259,20 @@ export function attachTouchDrag(
   const targetAt = (x: number, y: number) => {
     const underFinger = findDropTarget(x, y);
     if (underFinger?.closest("[data-rack]")) return underFinger;
-    return findDropTarget(x, y - LIFT) ?? underFinger;
+    return findDropTarget(x, y - liftAt(y, rackTop)) ?? underFinger;
+  };
+
+  // The board zoomed or slid under a still finger: aim again.
+  const onBoardMoved = () => {
+    if (!dragging) return;
+    boardSize = boardTileSize();
+    setHighlight(targetAt(lastX, lastY));
+    sizeGhost(Boolean(highlighted?.el.hasAttribute("data-cell")));
   };
 
   const moveGhost = (x: number, y: number) => {
     if (!ghost) return;
-    ghost.style.transform = `translate(${x}px, ${y - LIFT}px) translate(-50%, -50%) scale(1.25)`;
+    ghost.style.transform = `translate(${x}px, ${y - liftAt(y, rackTop)}px) translate(-50%, -50%) scale(1.25)`;
   };
 
   const captureGhostRect = (): TouchDragRect | null => {
@@ -234,8 +287,10 @@ export function attachTouchDrag(
       return;
     }
     dragging = true;
+    startDragZoom(onBoardMoved);
     sourceSize = el.getBoundingClientRect().width;
     boardSize = boardTileSize();
+    rackTop = document.querySelector("[data-rack]")?.getBoundingClientRect().top ?? null;
     ghostSize = 0;
     ghost = el.cloneNode(true) as HTMLElement;
     ghost.classList.remove("dragging", "highlighted", "bonus-word");
@@ -274,6 +329,7 @@ export function attachTouchDrag(
           ghostRect: null,
         },
       );
+      endDragZoom();
     }
   };
 
@@ -319,10 +375,12 @@ export function attachTouchDrag(
     moveGhost(touch.clientX, touch.clientY);
     const target = targetAt(touch.clientX, touch.clientY);
     setHighlight(target);
+    const overBoard = Boolean(target?.hasAttribute("data-cell"));
+    aimDragZoom(touch.clientX, touch.clientY - liftAt(touch.clientY, rackTop), overBoard);
     active?.onMove?.({
       clientX: touch.clientX,
       clientY: touch.clientY,
-      overBoard: Boolean(target?.hasAttribute("data-cell")),
+      overBoard,
     });
   };
 
@@ -383,6 +441,7 @@ export function attachTouchDrag(
         clientY: touch.clientY,
         ghostRect,
       });
+      endDragZoom();
       return;
     }
     reset();
