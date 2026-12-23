@@ -143,9 +143,11 @@ Game state uses NIP-44 encryption, so your signer needs to support NIP-44.
 
 ### Relays
 
-The app follows the outbox model. After you sign in, it connects to the relays in your NIP-65 relay list. When it loads or publishes a game, it also uses your opponent's relays, so a move reaches the relays your opponent reads from.
+The app follows the outbox model. After you sign in, it connects to the relays in your NIP-65 relay list.
 
-These defaults are always included, so games still sync when a relay list is missing or out of date:
+Each game uses a short list of up to 9 relays: the first three defaults below, plus up to three from each player's relay list. Relays both players use come first, and relays that only hold profiles or refuse your moves are skipped. If a game isn't on that list, or a move isn't accepted there, the app falls back to every relay it knows. **Rebroadcast Game** in the Relays menu sends the latest move to all of them.
+
+The defaults:
 
 - `wss://relay.damus.io`
 - `wss://relay.primal.net`
