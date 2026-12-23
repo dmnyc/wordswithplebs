@@ -542,6 +542,18 @@
     background: rgba(255, 255, 255, 0.08);
 }
 
+/* Phones: keep the title clear of the close button. */
+@media (max-width: 430px) {
+    .wallet-prompt .wallet-prompt-title {
+        font-size: 14px;
+    }
+
+    .wallet-prompt-close {
+        top: 0;
+        right: 0;
+    }
+}
+
 @keyframes walletPromptGlow {
     0%, 100% {
         box-shadow: 0 0 4px rgba(255, 204, 0, 0.2);

@@ -157,8 +157,11 @@ export function addWallet(
   name: string,
   data?: Wallet["data"],
 ): Wallet {
+  // Balances and history are kept per id, so two wallets must never share one.
+  let id = Date.now();
+  while (_wallets.some((w) => w.id === String(id))) id++;
   const newWallet: Wallet = {
-    id: String(Date.now()),
+    id: String(id),
     kind,
     name,
     active: _wallets.length === 0, // First wallet is active by default

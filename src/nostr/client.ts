@@ -45,7 +45,7 @@ const EMPTY_RELAY_LIST_CACHE_TTL_MS = 60 * 1000;
 /**
  * Wrap a promise with a timeout
  */
-function withTimeout<T>(
+export function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
   operation: string,

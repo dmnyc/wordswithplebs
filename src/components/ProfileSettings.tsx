@@ -9,6 +9,7 @@ import { uploadImage } from "../nostr/imageUpload";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { CameraIcon } from "./icons/LoginIcons";
 import { ZTileLoader } from "./ZTileLoader";
+import ProfileRecovery from "./ProfileRecovery";
 import UserAvatar from "./UserAvatar";
 import "./ProfileSettings.css";
 import Shimmer from "./motion/Shimmer";
@@ -53,6 +54,8 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   const [savingSheet, setSavingSheet] = useState<"sheet" | "encrypted" | null>(
     null,
   );
+  // A restore publishes a profile too; saving at the same time would race it.
+  const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
@@ -67,6 +70,19 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     [user?.npub, user?.pubkey],
   );
   const [copiedNpub, setCopiedNpub] = useState(false);
+
+  const showProfile = useCallback((metadata: Record<string, unknown>) => {
+    setFormState({
+      displayName: String(metadata.display_name || metadata.displayName || ""),
+      name: String(metadata.name || ""),
+      about: String(metadata.about || ""),
+      picture: String(metadata.picture || ""),
+      banner: String(metadata.banner || ""),
+      nip05: String(metadata.nip05 || ""),
+      website: String(metadata.website || ""),
+      lud16: String(metadata.lud16 || ""),
+    });
+  }, []);
 
   const loadProfile = useCallback(async () => {
     if (!user?.pubkey) {
@@ -89,27 +105,14 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
           ? ndkProfile
           : await fetchProfileMetadata(user.pubkey);
 
-      if (metadata) {
-        setFormState({
-          displayName: String(
-            metadata.display_name || metadata.displayName || "",
-          ),
-          name: String(metadata.name || ""),
-          about: String(metadata.about || ""),
-          picture: String(metadata.picture || ""),
-          banner: String(metadata.banner || ""),
-          nip05: String(metadata.nip05 || ""),
-          website: String(metadata.website || ""),
-          lud16: String(metadata.lud16 || ""),
-        });
-      }
+      if (metadata) showProfile(metadata);
     } catch (err) {
       console.error("[ProfileSettings] Failed to load profile:", err);
       setError("Failed to load profile");
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, showProfile]);
 
   // Load profile on mount
   useEffect(() => {
@@ -460,50 +463,6 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
 
               <div className="profile-form-group">
                 <label className="profile-form-label">
-                  <span>Profile Picture URL</span>
-                </label>
-                <div className="profile-image-row">
-                  <input
-                    type="url"
-                    className="profile-input"
-                    value={formState.picture}
-                    onChange={handleInputChange("picture")}
-                    placeholder="https://..."
-                  />
-                  <button
-                    className="profile-upload-btn"
-                    onClick={() => pictureInputRef.current?.click()}
-                    disabled={uploadingPicture}
-                  >
-                    {uploadingPicture ? <ZTileLoader size="xs" /> : "Upload"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="profile-form-group">
-                <label className="profile-form-label">
-                  <span>Banner URL</span>
-                </label>
-                <div className="profile-image-row">
-                  <input
-                    type="url"
-                    className="profile-input"
-                    value={formState.banner}
-                    onChange={handleInputChange("banner")}
-                    placeholder="https://..."
-                  />
-                  <button
-                    className="profile-upload-btn"
-                    onClick={() => bannerInputRef.current?.click()}
-                    disabled={uploadingBanner}
-                  >
-                    {uploadingBanner ? <ZTileLoader size="xs" /> : "Upload"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="profile-form-group">
-                <label className="profile-form-label">
                   <span>NIP-05 Identifier</span>
                 </label>
                 <input
@@ -544,6 +503,69 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
                 />
                 <span className="profile-form-hint">For receiving zaps</span>
               </div>
+
+              <details className="profile-drawer">
+                <summary>Advanced</summary>
+                <div className="profile-drawer-body">
+                  <div className="profile-form-group">
+                    <label className="profile-form-label">
+                      <span>Profile Picture URL</span>
+                    </label>
+                    <div className="profile-image-row">
+                      <input
+                        type="url"
+                        className="profile-input"
+                        value={formState.picture}
+                        onChange={handleInputChange("picture")}
+                        placeholder="https://..."
+                      />
+                      <button
+                        className="profile-upload-btn"
+                        onClick={() => pictureInputRef.current?.click()}
+                        disabled={uploadingPicture}
+                      >
+                        {uploadingPicture ? <ZTileLoader size="xs" /> : "Upload"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="profile-form-group">
+                    <label className="profile-form-label">
+                      <span>Banner URL</span>
+                    </label>
+                    <div className="profile-image-row">
+                      <input
+                        type="url"
+                        className="profile-input"
+                        value={formState.banner}
+                        onChange={handleInputChange("banner")}
+                        placeholder="https://..."
+                      />
+                      <button
+                        className="profile-upload-btn"
+                        onClick={() => bannerInputRef.current?.click()}
+                        disabled={uploadingBanner}
+                      >
+                        {uploadingBanner ? <ZTileLoader size="xs" /> : "Upload"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              {user?.pubkey && (
+                <details className="profile-drawer">
+                  <summary>Recover your profile or follows</summary>
+                  <div className="profile-drawer-body">
+                    <ProfileRecovery
+                      pubkey={user.pubkey}
+                      onProfileRestored={showProfile}
+                      onRestoring={setRestoring}
+                      onToast={onToast}
+                    />
+                  </div>
+                </details>
+              )}
             </div>
 
             {/* Key backup for private-key users */}
@@ -622,7 +644,9 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
               <button
                 className="profile-btn primary"
                 onClick={handleSave}
-                disabled={saving || uploadingPicture || uploadingBanner}
+                disabled={
+                  saving || restoring || uploadingPicture || uploadingBanner
+                }
               >
                 {saving ? (
                   <>

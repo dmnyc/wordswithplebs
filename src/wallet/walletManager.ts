@@ -401,16 +401,27 @@ export async function connectWallet(
   }
 }
 
+/** Whether this account has a wallet of `kind` saved in this browser. */
+function hasSavedWallet(kind: WalletKind, pubkey: string): boolean {
+  return kind === WalletKind.SPARK ? hasSparkMnemonic(pubkey) : hasNwcUri(pubkey);
+}
+
+function otherKind(kind: WalletKind): WalletKind {
+  return kind === WalletKind.SPARK ? WalletKind.NWC : WalletKind.SPARK;
+}
+
 /**
  * Explicitly disconnect/remove a wallet (from Wallet Settings).
- * Records the user's intent ("none") so it will not auto-restore on reload
- * until they connect a wallet again.
+ *
+ * One wallet of each kind can be saved. Removing the one in use switches to
+ * the other if there is one; otherwise the user's intent ("none") is recorded
+ * so nothing auto-restores until they connect a wallet again. Removing the
+ * one not in use leaves the active wallet alone.
  */
 export async function disconnectWallet(
   walletId?: string,
   options?: { clearFromBrowser?: boolean },
 ): Promise<void> {
-  const clearFromBrowser = options?.clearFromBrowser ?? true;
   const state = getWalletStoreState();
   const wallet = walletId
     ? state.wallets.find((w) => w.id === walletId)
@@ -420,51 +431,56 @@ export async function disconnectWallet(
     console.warn("[WalletManager] No wallet to disconnect");
     return;
   }
+  await removeWalletOfKind(
+    wallet.kind,
+    getCurrentUser()?.pubkey || wallet.data?.pubkey,
+    options?.clearFromBrowser ?? true,
+  );
+}
 
-  const currentUser = getCurrentUser();
-  const ownerPubkey = currentUser?.pubkey || wallet.data?.pubkey;
+/**
+ * Remove the saved wallet of `kind`, including one that hasn't been opened
+ * this session (after signing in, only the wallet in use is connected).
+ */
+export async function forgetWallet(kind: WalletKind): Promise<void> {
+  await removeWalletOfKind(kind, getCurrentUser()?.pubkey, true);
+}
 
+async function removeWalletOfKind(
+  kind: WalletKind,
+  ownerPubkey: string | undefined,
+  clearFromBrowser: boolean,
+): Promise<void> {
+  const active = getActiveWallet();
+  const wasActive = active?.kind === kind;
+  // Before the disconnect, which tells the screens to look again.
+  if (ownerPubkey && clearFromBrowser) {
+    if (kind === WalletKind.SPARK) deleteSparkMnemonic(ownerPubkey);
+    else deleteNwcUri(ownerPubkey);
+  }
   try {
-    switch (wallet.kind) {
-      case WalletKind.SPARK: {
-        await disconnectSparkWallet();
-        if (ownerPubkey) {
-          if (clearFromBrowser) {
-            deleteSparkMnemonic(ownerPubkey);
-          }
-          setWalletPreference(ownerPubkey, "none");
-        }
-        break;
-      }
-
-      case WalletKind.NWC: {
-        disconnectNwcWallet();
-        if (ownerPubkey) {
-          if (clearFromBrowser) {
-            deleteNwcUri(ownerPubkey);
-          }
-          setWalletPreference(ownerPubkey, "none");
-        }
-        break;
-      }
-    }
-
-    removeWallet(wallet.id);
+    if (kind === WalletKind.SPARK) await disconnectSparkWallet();
+    else disconnectNwcWallet();
   } catch (e) {
+    // Still removed below even if the disconnect fails.
     console.error("[WalletManager] Disconnect error:", e);
-    // Still remove from store even if disconnect fails
-    removeWallet(wallet.id);
-    if (wallet.kind === WalletKind.SPARK && ownerPubkey) {
-      if (clearFromBrowser) {
-        deleteSparkMnemonic(ownerPubkey);
-      }
-      setWalletPreference(ownerPubkey, "none");
-    } else if (wallet.kind === WalletKind.NWC && ownerPubkey) {
-      if (clearFromBrowser) {
-        deleteNwcUri(ownerPubkey);
-      }
-      setWalletPreference(ownerPubkey, "none");
+  }
+
+  const stored = getWalletByKind(kind);
+  if (stored) removeWallet(stored.id);
+  if (!ownerPubkey || !wasActive) return;
+
+  const next = otherKind(kind);
+  if (hasSavedWallet(next, ownerPubkey)) {
+    setWalletPreference(ownerPubkey, next === WalletKind.SPARK ? "spark" : "nwc");
+    const result = await connectWallet(next);
+    if (!result.success) {
+      throw new Error(
+        `Wallet removed, but your other wallet didn't connect: ${result.error}`,
+      );
     }
+  } else {
+    setWalletPreference(ownerPubkey, "none");
   }
 }
 
@@ -586,12 +602,16 @@ export async function refreshBalance(
     return null;
   }
 
+  // The user can switch wallets while this waits. A late answer must not be
+  // shown, or cached, as the other wallet's balance.
+  const stillActive = () => getActiveWallet()?.id === wallet.id;
+
   try {
     setWalletLoading(true);
 
     const connected = await ensureWalletConnected(wallet);
     if (!connected) {
-      setWalletBalance(null);
+      if (stillActive()) setWalletBalance(null);
       return null;
     }
 
@@ -620,14 +640,14 @@ export async function refreshBalance(
         break;
     }
 
-    if (balance !== null && balance !== undefined) {
+    if (balance !== null && balance !== undefined && stillActive()) {
       setWalletBalance(balance);
       setWalletLastSync(Date.now());
     }
     return balance ?? null;
   } catch (e) {
     console.error("[WalletManager] Failed to refresh balance:", e);
-    setWalletBalance(null);
+    if (stillActive()) setWalletBalance(null);
     return null;
   } finally {
     setWalletLoading(false);
@@ -1097,6 +1117,8 @@ export async function getTransactionHistory(
             invoice: p.invoice,
             paymentHash: p.paymentHash,
             preimage: p.preimage,
+            txId: p.txId,
+            onchainAddress: p.onchainAddress,
             lnAddress: p.lnAddress,
             timestamp: p.settledAt || p.createdAt,
             status: p.status,
@@ -1654,6 +1676,7 @@ export default {
   connectWallet,
   connectNwc,
   disconnectWallet,
+  forgetWallet,
   suspendWalletSession,
   restoreWalletForUser,
   getWalletPreference,

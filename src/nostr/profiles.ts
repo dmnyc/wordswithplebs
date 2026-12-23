@@ -601,6 +601,12 @@ export async function updateProfileLightningAddress(
   // Fetch the existing profile to preserve all other fields
   const latest = await fetchNewestProfileEvent(currentUser.pubkey, EDIT_GRACE_MS);
 
+  // A profile we've already seen but can't read now would be replaced by a
+  // nearly empty one.
+  if (!latest && getCachedProfile(currentUser.pubkey)) {
+    throw new Error("Couldn't read your profile, so nothing was changed.");
+  }
+
   let existingMetadata: Record<string, unknown> = {};
 
   if (latest) {

@@ -6,6 +6,7 @@ import {
   connectWallet,
   connectNwc,
   disconnectWallet,
+  forgetWallet,
   suspendWalletSession,
   restoreWalletForUser,
   setWalletPreference,
@@ -77,6 +78,8 @@ export interface UseWalletReturn {
     walletId?: string,
     options?: { clearFromBrowser?: boolean },
   ) => Promise<void>;
+  /** Remove the saved wallet of this kind, open or not. */
+  forgetWallet: (kind: WalletKind) => Promise<void>;
   suspendSession: (pubkey?: string) => Promise<void>;
   restoreWalletForUser: (pubkey: string) => Promise<boolean>;
   setActiveWallet: (walletId: string) => Promise<void>;
@@ -343,6 +346,7 @@ export function useWallet(): UseWalletReturn {
     disconnectBitcoinConnect: handleDisconnectBitcoinConnect,
 
     disconnect: handleDisconnect,
+    forgetWallet,
     suspendSession: handleSuspendSession,
     restoreWalletForUser: handleRestoreWalletForUser,
     setActiveWallet: handleSetActiveWallet,
