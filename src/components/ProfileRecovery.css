@@ -1,0 +1,207 @@
+.recovery,
+.recovery-review {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.recovery-text,
+.recovery-notice,
+.recovery-error {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #a5a5a5;
+}
+
+.recovery-notice {
+    color: #ffd966;
+}
+
+.recovery-error {
+    color: #ff8f8f;
+}
+
+.recovery-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.3);
+}
+
+.recovery-tabs button {
+    flex: 1;
+    padding: 8px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: #9a9a9a;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.recovery-tabs button[aria-pressed="true"] {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.recovery-tabs button:disabled {
+    cursor: default;
+}
+
+.recovery-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.recovery-list li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.recovery-list .profile-upload-btn {
+    padding: 8px 12px;
+}
+
+.recovery-avatar {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.recovery-info {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.recovery-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #fff;
+    font-size: 14px;
+}
+
+.recovery-name > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.recovery-name em {
+    flex: none;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #cfcfcf;
+    font-size: 11px;
+    font-style: normal;
+}
+
+.recovery-name em.suggested {
+    background: #ffcc00;
+    color: #0b0b0b;
+}
+
+.recovery-meta {
+    color: #8a8a8a;
+    font-size: 12px;
+}
+
+.recovery-link {
+    align-self: flex-start;
+    padding: 4px 0;
+    border: none;
+    background: none;
+    color: #ffcc00;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.recovery-link:hover {
+    text-decoration: underline;
+}
+
+.recovery-review-title {
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.recovery-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+}
+
+.recovery-fields dt {
+    margin-bottom: 2px;
+    color: #9a9a9a;
+    font-size: 12px;
+}
+
+.recovery-fields dd {
+    margin: 0;
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.recovery-fields dd.recovery-from {
+    color: #8a8a8a;
+}
+
+.recovery-people-title {
+    color: #9a9a9a;
+    font-size: 12px;
+}
+
+.recovery-people ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 180px;
+    margin: 6px 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.recovery-people li {
+    max-width: 100%;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #ddd;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.recovery-buttons {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+}
+
+@media (max-width: 520px) {
+    .recovery-buttons {
+        flex-direction: column-reverse;
+    }
+}
