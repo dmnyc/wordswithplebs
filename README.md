@@ -69,6 +69,8 @@ A wallet is optional. You need one to send zaps.
 - **NWC wallet:** connect any Nostr Wallet Connect (NIP-47) wallet with a connection string. The connection string can be backed up to Nostr the same way.
 - **Bitcoin Connect:** connect an external wallet through [Bitcoin Connect](https://bitcoin-connect.com).
 
+You can keep one Spark wallet and one NWC wallet and switch between them in Wallet Settings. When you switch, the app offers to update the Lightning address on your profile.
+
 ## Development
 
 Requires Node.js 18 or newer.

@@ -4,6 +4,7 @@
  * canvas (1200×630, the usual social card shape) from game data only, so it
  * looks the same on every device. Your rack is never shown.
  */
+import { fetchStillImage } from "./firstFrame";
 import type { BoardTile } from "../types/game";
 import { BOARD_SIZE, LETTER_VALUES, getMultiplier } from "../engine/constants";
 import { assertCanvasReadback } from "./canvasReadback";
@@ -736,32 +737,36 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
+/** How long a card waits for a profile picture before drawing the initial. */
+const AVATAR_TIMEOUT_MS = 4000;
+
 /**
  * Load a profile picture for the card, or null. Loaded with CORS so it can't
  * taint the canvas: a host that doesn't allow it just fails, and the card
- * draws the initial. Gives up after `timeoutMs` so a slow host can't hold up
- * the preview.
+ * draws the initial. An animated GIF is read only up to its first frame, so a
+ * huge one still arrives in time. Gives up after `timeoutMs` so a slow host
+ * can't hold up the preview.
  */
-export function loadAvatar(src: string | undefined, timeoutMs = 2000): Promise<HTMLImageElement | null> {
-  if (!src || !/^https:\/\//i.test(src)) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const img = new Image();
-    const timer = setTimeout(() => {
-      img.src = "";
-      resolve(null);
-    }, timeoutMs);
-    img.crossOrigin = "anonymous";
-    img.referrerPolicy = "no-referrer";
-    img.onload = () => {
-      clearTimeout(timer);
-      resolve(img);
-    };
-    img.onerror = () => {
-      clearTimeout(timer);
-      resolve(null);
-    };
-    img.src = src;
-  });
+export async function loadAvatar(
+  src: string | undefined,
+  timeoutMs = AVATAR_TIMEOUT_MS,
+): Promise<HTMLImageElement | null> {
+  if (!src || !/^https:\/\//i.test(src)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let objectUrl: string | null = null;
+  try {
+    objectUrl = URL.createObjectURL(await fetchStillImage(src, controller.signal));
+    const img = await loadImage(objectUrl);
+    // Decoded before the object URL goes away, so drawing can't come up empty.
+    await img?.decode().catch(() => undefined);
+    return img;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
 }
 
 /** Render the card to a PNG. Waits for the app font so the text matches. */

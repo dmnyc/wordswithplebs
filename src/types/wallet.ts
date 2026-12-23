@@ -42,6 +42,10 @@ export interface SparkPayment {
   preimage?: string;
   paymentHash?: string;
   lnAddress?: string;
+  /** On-chain transaction id, or a token transfer's transaction hash. */
+  txId?: string;
+  /** Where an on-chain withdrawal went. */
+  onchainAddress?: string;
   createdAt: number;
   settledAt?: number;
   status: "pending" | "succeeded" | "failed";
@@ -129,6 +133,10 @@ export interface Transaction {
   paymentHash?: string;
   preimage?: string;
   lnAddress?: string;
+  /** On-chain transaction id, or a token transfer's transaction hash. */
+  txId?: string;
+  /** Where an on-chain withdrawal went. */
+  onchainAddress?: string;
   timestamp: number; // Unix timestamp (seconds)
   status: "pending" | "succeeded" | "failed";
   zapPubkey?: string; // Sender (incoming) or recipient (outgoing) pubkey from NIP-57 zap request
