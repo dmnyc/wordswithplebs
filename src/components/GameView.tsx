@@ -4,7 +4,7 @@ import type { PracticeDifficulty } from "../prizes/ledger";
 import { useGame } from "../hooks/useGame";
 import { usePracticeGame } from "../hooks/usePracticeGame";
 import { useWallet } from "../hooks/useWallet";
-import { getComputerLabel } from "../practice/practiceStore";
+import { getComputerName, getComputerPicture } from "../practice/practiceStore";
 import { getCurrentUser } from "../nostr/client";
 import {
   fetchGameThread,
@@ -167,12 +167,15 @@ export function GameView({
     [onToast],
   );
 
+  // Set further down, once the celebration state exists.
+  const [celebrating, setCelebrating] = useState(false);
   const nostrGame = useGame();
   const practiceGame = usePracticeGame({
     enabled: isPractice,
     gameId,
     difficulty: practiceDifficulty,
     onComputerAction: handleComputerAction,
+    paused: celebrating,
   });
 
   const gameState = isPractice ? practiceGame.gameState : nostrGame.gameState;
@@ -230,7 +233,10 @@ export function GameView({
   const [opponentDisplayName, setOpponentDisplayName] = useState<string | null>(
     null,
   );
-  const [opponentPicture, setOpponentPicture] = useState<string | null>(null);
+  const [profilePicture, setProfilePicture] = useState<string | null>(null);
+  const opponentPicture = isPractice
+    ? getComputerPicture(activePracticeDifficulty)
+    : profilePicture;
   const [myPicture, setMyPicture] = useState<string | null>(null);
   const [myName, setMyName] = useState<string | null>(null);
   // The move image for the turn editor: drawn on this device as soon as the
@@ -317,8 +323,13 @@ export function GameView({
     schedulePostMoveShare(CELEBRATION_PAUSE_MS);
   }, [schedulePostMoveShare]);
 
+  // The computer waits for your celebration to finish before it plays.
+  useEffect(() => {
+    setCelebrating(showBingoCelebration || zapSquarePoints !== null || bonusCelebration.open);
+  }, [showBingoCelebration, zapSquarePoints, bonusCelebration.open]);
+
   const opponentLabel = isPractice
-    ? getComputerLabel(activePracticeDifficulty)
+    ? getComputerName(activePracticeDifficulty)
     : opponentDisplayName || "Opponent";
   const opponentNpub = useMemo(() => {
     if (isPractice || !opponentPubkey) return "";
@@ -545,19 +556,19 @@ export function GameView({
     let canceled = false;
     if (isPractice || !opponentPubkey) {
       setOpponentDisplayName(null);
-      setOpponentPicture(null);
+      setProfilePicture(null);
       return;
     }
     fetchProfile(opponentPubkey)
       .then((profile) => {
         if (canceled) return;
         setOpponentDisplayName(profile?.displayName || profile?.name || null);
-        setOpponentPicture(profile?.picture || null);
+        setProfilePicture(profile?.picture || null);
       })
       .catch(() => {
         if (!canceled) {
           setOpponentDisplayName(null);
-          setOpponentPicture(null);
+          setProfilePicture(null);
         }
       });
     return () => {
@@ -779,7 +790,11 @@ export function GameView({
   }, [localRack, pendingPlacements]);
 
   // Coords of the opponent's last-placed tiles (highlight when it's our turn)
+  const { computerPlacements } = practiceGame;
   const highlightCoords = useMemo(() => {
+    if (computerPlacements.length > 0) {
+      return new Set(computerPlacements.map((p) => `${p.x},${p.y}`));
+    }
     if (!gameState || !isMyTurn) return new Set<string>();
     const history = gameState.scoring.history;
     if (history.length === 0) return new Set<string>();
@@ -788,7 +803,18 @@ export function GameView({
       return new Set(lastMove.coords);
     }
     return new Set<string>();
-  }, [gameState, isMyTurn, myPubkey]);
+  }, [computerPlacements, gameState, isMyTurn, myPubkey]);
+
+  // The board, plus any tiles the computer is putting down right now.
+  const shownBoard = useMemo(() => {
+    const base = gameState?.board ?? {};
+    if (computerPlacements.length === 0) return base;
+    const next: Record<string, string | BoardTile> = { ...base };
+    for (const p of computerPlacements) {
+      next[`${p.x},${p.y}`] = { letter: p.letter, isBlank: p.isBlank };
+    }
+    return next;
+  }, [computerPlacements, gameState?.board]);
 
   // Coords of tiles forming bonus words (yellow tint easter egg)
   // Bonus-word tiles and their family: Bitcoin words orange, Nostr purple.
@@ -1960,7 +1986,7 @@ export function GameView({
       return {
         title: "Pass your turn?",
         message: isPractice
-          ? "You'll skip this turn and the computer will play."
+          ? `You'll skip this turn and ${opponentLabel} will play.`
           : "You'll skip this turn and your opponent can play.",
         confirmLabel: "Pass turn",
         tone: "danger",
@@ -1987,7 +2013,7 @@ export function GameView({
       };
     }
     return null;
-  }, [confirmAction, isMyTurn, isPractice]);
+  }, [confirmAction, isMyTurn, isPractice, opponentLabel]);
   // Keep the last dialog's content on screen while it animates out.
   const [lastConfirm, setLastConfirm] = useState(confirmConfig);
   useEffect(() => {
@@ -2243,6 +2269,7 @@ export function GameView({
           currentUserPubkey={myPubkey}
           walletConnected={isPractice ? false : isWalletConnected}
           practiceOpponentLabel={isPractice ? opponentLabel : undefined}
+          practiceOpponentPicture={isPractice ? opponentPicture : undefined}
           onShare={isPractice ? undefined : handleCopyLink}
           onShowHistory={() => setShowHistoryModal(true)}
           moveCount={gameState.scoring.history.length}
@@ -2331,8 +2358,8 @@ export function GameView({
         <Board
           board={
             devBonusTiles
-              ? { ...gameState.board, ...devBonusTiles }
-              : gameState.board
+              ? { ...shownBoard, ...devBonusTiles }
+              : shownBoard
           }
           pendingPlacements={pendingPlacements}
           selectedTileIndex={selectedTileIndex}
@@ -2342,6 +2369,7 @@ export function GameView({
           disabled={!isMyTurn || gameState.meta.status !== "active"}
           isFirstMove={(gameState.turn.index ?? 0) === 0}
           highlightCoords={highlightCoords}
+          opponentPlacing={computerPlacements.length > 0}
           bonusWordCoords={bonusWordCoords}
         />
       </ZoomableBoard>
@@ -2385,7 +2413,11 @@ export function GameView({
             ? `Already nudged ${opponentLabel} — available in ${formatNudgeCooldown(opponentNudgeCooldownMs)}`
             : "Send a nudge to your opponent"
         }
-        waitingLabel={isPractice ? "Computer thinking..." : undefined}
+        waitingLabel={
+            isPractice
+              ? `${opponentLabel} is ${computerPlacements.length > 0 ? "playing" : "thinking"}...`
+              : undefined
+          }
         pendingScore={validation?.score}
         onPlay={handlePlay}
         onNudge={
@@ -2544,7 +2576,7 @@ export function GameView({
                 : sharePreview
           }
           myPicture={myPicture}
-          opponentPicture={isPractice ? null : opponentPicture}
+          opponentPicture={opponentPicture}
           authorName={myDisplayName}
           mentionNames={
             !isPractice && opponentPubkey
@@ -2688,7 +2720,7 @@ export function GameView({
         myPubkey={myPubkey}
         myPicture={myPicture}
         opponentLabel={opponentLabel}
-        opponentPicture={isPractice ? null : opponentPicture}
+        opponentPicture={opponentPicture}
         gameThreadContext={isPractice ? undefined : gameThreadContext}
         gameThread={isPractice ? null : gameThread}
       />

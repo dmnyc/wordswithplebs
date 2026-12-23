@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <rect width="96" height="96" fill="#2b2d36"/>
+  <!-- Medium: wide square head, two antennas, visor with a wink -->
+  <path d="M34 30 27 17M62 30l7-13" stroke="#b88f00" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="26" cy="15" r="4.5" fill="#fff3b8"/>
+  <circle cx="70" cy="15" r="4.5" fill="#fff3b8"/>
+  <rect x="8" y="42" width="10" height="22" rx="3" fill="#b88f00"/>
+  <rect x="78" y="42" width="10" height="22" rx="3" fill="#b88f00"/>
+  <rect x="15" y="28" width="66" height="50" rx="11" fill="#ffcc00"/>
+  <path d="M24 33h48" stroke="#ffe680" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="22" y="39" width="52" height="19" rx="9.5" fill="#1b1c22"/>
+  <circle cx="36" cy="48.5" r="5.5" fill="#fff"/>
+  <path d="M54 50c3-4 8-4 11 0" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <path d="M39 67c7 3 14 2 20-3" fill="none" stroke="#1b1c22" stroke-width="4.5" stroke-linecap="round"/>
+</svg>

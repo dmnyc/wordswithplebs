@@ -3,14 +3,16 @@ import { TbCheck, TbLock } from "react-icons/tb";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import { getPrizeLedger, subscribePrizeLedger } from "../prizes/prizeStore";
 import {
-  formatDifficulty,
   getComputerLabel,
+  getComputerName,
+  getComputerPicture,
   getDefaultPracticeDifficulty,
   getDifficultyStatuses,
   loadPracticeSession,
   subscribePracticeSession,
   type PracticeSessionData,
 } from "../practice/practiceStore";
+import UserAvatar from "./UserAvatar";
 import "./PracticeSection.css";
 
 interface PracticeSectionProps {
@@ -79,6 +81,10 @@ export function PracticeSection({
 
       {activeSaved && savedScores && (
         <div className="practice-resume-card">
+          <UserAvatar
+            src={getComputerPicture(activeSaved.difficulty)}
+            className="practice-avatar"
+          />
           <div className="practice-resume-info">
             <span className="practice-resume-title">
               {getComputerLabel(activeSaved.difficulty)}
@@ -116,21 +122,26 @@ export function PracticeSection({
               } ${item.beaten ? "beaten" : ""}`}
               title={
                 item.unlocked
-                  ? `Play Practice on ${item.label}`
+                  ? `Play ${getComputerLabel(item.difficulty)}`
                   : item.unlockHint
               }
               onClick={() => {
                 if (item.unlocked) setSelected(item.difficulty);
               }}
             >
+              <UserAvatar
+                src={getComputerPicture(item.difficulty)}
+                className="practice-avatar"
+              />
               <span className="practice-diff-top">
-                <span className="practice-diff-name">{item.label}</span>
+                <span className="practice-diff-name">{getComputerName(item.difficulty)}</span>
                 {!item.unlocked ? (
                   <TbLock className="practice-diff-icon locked" aria-hidden="true" />
                 ) : item.beaten ? (
                   <TbCheck className="practice-diff-icon beaten" aria-hidden="true" />
                 ) : null}
               </span>
+              <span className="practice-diff-level">{item.label}</span>
               <span className="practice-diff-status">
                 {!item.unlocked
                   ? item.unlockHint
@@ -151,8 +162,8 @@ export function PracticeSection({
         onClick={() => onStartPractice(selected)}
       >
         {activeSaved
-          ? `New Practice (${formatDifficulty(selected)})`
-          : `Start Practice (${formatDifficulty(selected)})`}
+          ? `New game with ${getComputerName(selected)}`
+          : `Play ${getComputerName(selected)}`}
       </button>
     </section>
   );

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <rect width="96" height="96" fill="#2b2d36"/>
+  <!-- Easy: round head, one antenna, wide-open eyes -->
+  <path d="M48 24V13" stroke="#b88f00" stroke-width="4"/>
+  <circle cx="48" cy="11" r="5" fill="#fff3b8"/>
+  <rect x="11" y="44" width="12" height="20" rx="6" fill="#b88f00"/>
+  <rect x="73" y="44" width="12" height="20" rx="6" fill="#b88f00"/>
+  <circle cx="48" cy="53" r="31" fill="#ffcc00"/>
+  <path d="M25 41a27 27 0 0 1 16-14" fill="none" stroke="#ffe680" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="36" cy="50" r="10" fill="#1b1c22"/>
+  <circle cx="60" cy="50" r="10" fill="#1b1c22"/>
+  <circle cx="36" cy="50" r="5.5" fill="#fff"/>
+  <circle cx="60" cy="50" r="5.5" fill="#fff"/>
+  <path d="M37 67c6 7 16 7 22 0" fill="none" stroke="#1b1c22" stroke-width="4.5" stroke-linecap="round"/>
+</svg>

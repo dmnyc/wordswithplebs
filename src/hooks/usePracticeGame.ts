@@ -11,21 +11,37 @@ import { getCurrentUser } from "../nostr/client";
 import { recordGameState } from "../prizes/prizeStore";
 import {
   createPracticeSession,
-  getComputerLabel,
+  getComputerName,
   getComputerPlayerId,
   loadPracticeSession,
   savePracticeSession,
   type PracticeSessionData,
 } from "../practice/practiceStore";
 
-const COMPUTER_REPLY_MIN_MS = 250;
+/**
+ * The computer's pace: it thinks, puts its tiles down one at a time, then
+ * plays the turn. Times are random within each range so it doesn't feel
+ * mechanical.
+ */
+const THINK_MS: Record<PracticeDifficulty, [number, number]> = {
+  easy: [1400, 2600],
+  medium: [1700, 3200],
+  hard: [2000, 3800],
+};
+const TILE_MS: [number, number] = [320, 620];
+const BEFORE_PLAY_MS: [number, number] = [500, 800];
+/** A beat after the player's own celebration closes. */
+const AFTER_CELEBRATION_MS = 700;
 
-function shouldSkipReplyDelay(): boolean {
-  if (typeof window === "undefined") return true;
-  if (typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-  return false;
+const between = ([min, max]: [number, number]) => min + Math.random() * (max - min);
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 function removeTilesFromRack(rack: string[], tilesToRemove: string[]): string[] {
@@ -51,6 +67,8 @@ export interface UsePracticeGameOptions {
   gameId?: string;
   difficulty?: PracticeDifficulty;
   onComputerAction?: (message: string) => void;
+  /** Hold the computer's tiles back, e.g. while a celebration covers the board. */
+  paused?: boolean;
 }
 
 export interface UsePracticeGameReturn {
@@ -60,6 +78,8 @@ export interface UsePracticeGameReturn {
   isMyTurn: boolean;
   isLoading: boolean;
   isComputerThinking: boolean;
+  /** Tiles the computer has put down so far this turn, before it plays them. */
+  computerPlacements: TilePlacement[];
   error: string | null;
   makeMove: (placements: TilePlacement[]) => Promise<ValidationResult>;
   pass: () => Promise<void>;
@@ -73,15 +93,19 @@ export function usePracticeGame({
   gameId,
   difficulty: requestedDifficulty = "easy",
   onComputerAction,
+  paused = false,
 }: UsePracticeGameOptions): UsePracticeGameReturn {
   const [session, setSession] = useState<PracticeSessionData | null>(null);
   const [isComputerThinking, setIsComputerThinking] = useState(false);
+  const [computerPlacements, setComputerPlacements] = useState<TilePlacement[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const sessionRef = useRef<PracticeSessionData | null>(null);
   sessionRef.current = session;
   const onComputerActionRef = useRef(onComputerAction);
   onComputerActionRef.current = onComputerAction;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const turnSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
@@ -117,18 +141,19 @@ export function usePracticeGame({
       if (current.state.turn.activePlayer !== computerId) return;
 
       const seq = ++turnSeqRef.current;
+      const isStale = () => !mountedRef.current || seq !== turnSeqRef.current;
       setIsComputerThinking(true);
+      setComputerPlacements([]);
       setError(null);
 
       try {
         // Resuming from a cold refresh: wait for the dictionary, however slow the
         // connection. Giving up here would leave the game stuck on this turn.
         while (!getDictionary().isLoaded()) {
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          if (!mountedRef.current || seq !== turnSeqRef.current) return;
+          await sleep(100);
+          if (isStale()) return;
         }
 
-        const minDelay = shouldSkipReplyDelay() ? 0 : COMPUTER_REPLY_MIN_MS;
         const [decision] = await Promise.all([
           computeComputerDecision(
             current.state.board,
@@ -136,16 +161,33 @@ export function usePracticeGame({
             current.state.tileBag.length,
             current.difficulty,
           ),
-          minDelay > 0
-            ? new Promise((resolve) => setTimeout(resolve, minDelay))
-            : Promise.resolve(),
+          sleep(between(THINK_MS[current.difficulty])),
         ]);
+        if (isStale()) return;
 
-        if (!mountedRef.current || seq !== turnSeqRef.current) return;
+        while (pausedRef.current) {
+          while (pausedRef.current) {
+            await sleep(100);
+            if (isStale()) return;
+          }
+          // Checked again after the beat: one celebration can follow another.
+          await sleep(AFTER_CELEBRATION_MS);
+          if (isStale()) return;
+        }
+
+        if (decision.type === "move") {
+          const { placements } = decision.move;
+          // Reduced motion: the tiles land together instead of one by one.
+          for (let n = prefersReducedMotion() ? placements.length : 1; n <= placements.length; n++) {
+            setComputerPlacements(placements.slice(0, n));
+            await sleep(between(n < placements.length ? TILE_MS : BEFORE_PLAY_MS));
+            if (isStale()) return;
+          }
+        }
 
         let nextState = current.state;
         let nextComputerRack = current.computerRack;
-        const label = getComputerLabel(current.difficulty);
+        const label = getComputerName(current.difficulty);
 
         if (decision.type === "move") {
           const { state: afterMove, tilesDrawn } = GameEngine.applyMove(
@@ -203,13 +245,14 @@ export function usePracticeGame({
         };
         persistAndSet(updated);
       } catch (err) {
-        if (!mountedRef.current || seq !== turnSeqRef.current) return;
+        if (isStale()) return;
         const message =
           err instanceof Error ? err.message : "Computer move failed";
         setError(message);
       } finally {
-        if (mountedRef.current && seq === turnSeqRef.current) {
+        if (!isStale()) {
           setIsComputerThinking(false);
+          setComputerPlacements([]);
         }
       }
     },
@@ -221,6 +264,7 @@ export function usePracticeGame({
     if (!enabled || !myPubkey) {
       setSession(null);
       setIsComputerThinking(false);
+      setComputerPlacements([]);
       setError(null);
       return;
     }
@@ -408,6 +452,7 @@ export function usePracticeGame({
     // Cancel any in-flight computer move before ending the game.
     turnSeqRef.current++;
     setIsComputerThinking(false);
+    setComputerPlacements([]);
     setError(null);
 
     const finalState = GameEngine.abandonGame(current.state, myPubkey);
@@ -424,8 +469,11 @@ export function usePracticeGame({
     playerRack,
     difficulty,
     isMyTurn,
-    isLoading: isComputerThinking,
+    // Moves apply instantly; waiting on the computer isn't loading, so Shuffle
+    // still works.
+    isLoading: false,
     isComputerThinking,
+    computerPlacements,
     error,
     makeMove,
     pass,

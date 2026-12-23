@@ -64,8 +64,30 @@ export function formatDifficulty(difficulty: PracticeDifficulty): string {
   }
 }
 
+/** The computer players, one per difficulty. */
+const COMPUTER_NAMES: Record<PracticeDifficulty, string> = {
+  easy: "Rita Boock",
+  medium: "Paige Turner",
+  hard: "Theo Sarris",
+};
+
+export function getComputerName(difficulty: PracticeDifficulty): string {
+  return COMPUTER_NAMES[difficulty];
+}
+
+const COMPUTER_PICTURES: Record<PracticeDifficulty, string> = {
+  easy: "/assets/computer/rita-boock.svg",
+  medium: "/assets/computer/paige-turner.svg",
+  hard: "/assets/computer/theo-sarris.svg",
+};
+
+export function getComputerPicture(difficulty: PracticeDifficulty): string {
+  return COMPUTER_PICTURES[difficulty];
+}
+
+/** Name plus difficulty, e.g. "Rita Boock (Easy)", for places outside the game. */
 export function getComputerLabel(difficulty: PracticeDifficulty): string {
-  return `Computer (${formatDifficulty(difficulty)})`;
+  return `${getComputerName(difficulty)} (${formatDifficulty(difficulty)})`;
 }
 
 export function getNextDifficulty(difficulty: PracticeDifficulty): PracticeDifficulty | null {
@@ -96,14 +118,14 @@ export function getDifficultyStatuses(ledger: PrizeLedger): PracticeDifficultySt
       label: "Medium",
       unlocked: easyBeaten,
       beaten: mediumBeaten,
-      unlockHint: easyBeaten ? undefined : "Beat Easy to unlock",
+      unlockHint: easyBeaten ? undefined : `Beat ${getComputerName("easy")} to unlock`,
     },
     {
       difficulty: "hard",
       label: "Hard",
       unlocked: mediumBeaten,
       beaten: hardBeaten,
-      unlockHint: mediumBeaten ? undefined : "Beat Medium to unlock",
+      unlockHint: mediumBeaten ? undefined : `Beat ${getComputerName("medium")} to unlock`,
     },
   ];
 }

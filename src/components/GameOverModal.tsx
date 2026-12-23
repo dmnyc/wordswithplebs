@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { TbCpu } from "react-icons/tb";
 import {
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
@@ -7,7 +6,7 @@ import {
 } from "../settings/appSettings";
 import type { GameStatus } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
-import { formatDifficulty } from "../practice/practiceStore";
+import { getComputerLabel } from "../practice/practiceStore";
 import type { GameEndStats } from "../utils/gameStats";
 import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
 import Modal from "./Modal";
@@ -336,19 +335,16 @@ export function GameOverModal({
   const practiceFlavorText = (() => {
     if (iWon && !isAbandoned) {
       if (practiceDifficulty === "easy" && newPrizeIds.includes("shuffler")) {
-        return "You beat the computer on Easy and unlocked Medium!";
+        return `You beat ${opponentLabel} and unlocked ${getComputerLabel("medium")}!`;
       }
       if (practiceDifficulty === "medium" && newPrizeIds.includes("word-nerd")) {
-        return "You beat the computer on Medium and unlocked Hard!";
+        return `You beat ${opponentLabel} and unlocked ${getComputerLabel("hard")}!`;
       }
-      if (practiceDifficulty) {
-        return `You beat the computer on ${formatDifficulty(practiceDifficulty)}!`;
-      }
-      return "You beat the computer!";
+      return `You beat ${opponentLabel}!`;
     }
-    if (isTie) return "Dead even against the computer. Ready for a rematch?";
+    if (isTie) return `Dead even with ${opponentLabel}. Ready for a rematch?`;
     if (isAbandoned) return "You forfeited this practice game.";
-    return "The computer won this round. Ready for a rematch?";
+    return `${opponentLabel} won this round. Ready for a rematch?`;
   })();
 
   const footerContent =
@@ -363,7 +359,7 @@ export function GameOverModal({
           }}
         >
           {nextPracticeDifficulty
-            ? `Play ${formatDifficulty(nextPracticeDifficulty)}`
+            ? `Play ${getComputerLabel(nextPracticeDifficulty)}`
             : "Play Again"}
         </button>
         <button
@@ -429,16 +425,7 @@ export function GameOverModal({
               <span className="gameover-score-name">{opponentLabel}</span>
               <div className="gameover-score-row">
                 <span className="gameover-score-value">{scores.opponent}</span>
-                {isPractice ? (
-                  <span
-                    className="gameover-avatar gameover-cpu-avatar"
-                    aria-hidden="true"
-                  >
-                    <TbCpu />
-                  </span>
-                ) : (
-                  <UserAvatar src={opponentPicture} className="gameover-avatar" />
-                )}
+                <UserAvatar src={opponentPicture} className="gameover-avatar" />
               </div>
             </div>
           </div>

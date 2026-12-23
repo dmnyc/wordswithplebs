@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameState } from "../../src/types/game";
 import { RACK_SIZE, TILE_DISTRIBUTION } from "../../src/engine/constants";
@@ -7,6 +8,7 @@ import {
   clearPracticeSession,
   createPracticeSession,
   getComputerLabel,
+  getComputerPicture,
   getComputerPlayerId,
   getDefaultPracticeDifficulty,
   getDifficultyStatuses,
@@ -134,10 +136,13 @@ describe("practiceStore", () => {
     expect(loadPracticeSession(ME)).toBeNull();
   });
 
-  it("formats computer labels clearly per difficulty", () => {
-    expect(getComputerLabel("easy")).toBe("Computer (Easy)");
-    expect(getComputerLabel("medium")).toBe("Computer (Medium)");
-    expect(getComputerLabel("hard")).toBe("Computer (Hard)");
+  it("names each computer player", () => {
+    for (const level of ["easy", "medium", "hard"] as const) {
+      expect(existsSync(`public${getComputerPicture(level)}`)).toBe(true);
+    }
+    expect(getComputerLabel("easy")).toBe("Rita Boock (Easy)");
+    expect(getComputerLabel("medium")).toBe("Paige Turner (Medium)");
+    expect(getComputerLabel("hard")).toBe("Theo Sarris (Hard)");
   });
 
   it("unlocks Medium after beating Easy, Hard after beating Medium, and keeps Challenger/Rack Star/Gamestr clean", () => {

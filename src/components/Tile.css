@@ -115,8 +115,21 @@
     }
 }
 
+/* The computer's tiles drop onto the board one at a time. */
+.board.opponent-placing .tile.placed.highlighted {
+    animation: tileLand 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tileLand {
+    from {
+        opacity: 0;
+        transform: translateY(-10px) scale(1.25);
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .tile.placed.highlighted::after {
+    .tile.placed.highlighted::after,
+    .board.opponent-placing .tile.placed.highlighted {
         animation: none;
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { TbCpu, TbDoorExit } from "react-icons/tb";
+import { TbDoorExit } from "react-icons/tb";
 import { fetchProfile } from "../nostr/profiles";
 import { isComputerPlayerId } from "../practice/practiceStore";
 import type { NostrProfile } from "../types/nostr";
@@ -22,6 +22,7 @@ interface ScoreBoardProps {
   walletConnected: boolean;
   /** Label shown for the local computer opponent in Practice mode. */
   practiceOpponentLabel?: string;
+  practiceOpponentPicture?: string | null;
   onShare?: () => void;
   onForfeit?: () => void;
   onShowRules?: () => void;
@@ -53,6 +54,7 @@ export function ScoreBoard({
   currentUserPubkey,
   walletConnected,
   practiceOpponentLabel,
+  practiceOpponentPicture,
   onShare,
   onForfeit,
   onShowRules,
@@ -105,7 +107,7 @@ export function ScoreBoard({
     if (isComputerPlayerId(pubkey)) {
       return (
         <span className="player-avatar-static" aria-hidden="true">
-          <TbCpu className="player-avatar-cpu" />
+          <UserAvatar src={practiceOpponentPicture} className="player-avatar" />
         </span>
       );
     }

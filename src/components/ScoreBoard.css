@@ -72,24 +72,14 @@
     cursor: pointer;
 }
 
+/* The computer's picture shows at every width: Practice has fewer header buttons. */
 .player-avatar-static {
-    width: 28px;
-    height: 28px;
-    align-items: center;
-    justify-content: center;
-    background: #2a2a2a;
-    color: var(--text-muted);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+    display: block;
 }
 
-.player-score.active .player-avatar-static {
-    color: var(--accent);
-    box-shadow: 0 0 0 2px rgba(255, 204, 0, 0.7);
-}
-
-.player-avatar-cpu {
-    width: 16px;
-    height: 16px;
+.player-avatar-static .player-avatar {
+    width: 22px;
+    height: 22px;
 }
 
 .player-avatar {
@@ -111,8 +101,9 @@
         display: block;
     }
 
-    .player-avatar-static {
-        display: inline-flex;
+    .player-avatar-static .player-avatar {
+        width: 28px;
+        height: 28px;
     }
 }
 

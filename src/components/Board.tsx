@@ -26,6 +26,8 @@ interface BoardProps {
   disabled?: boolean;
   isFirstMove?: boolean;
   highlightCoords?: Set<string>;
+  /** The computer is putting tiles down: highlighted ones drop in. */
+  opponentPlacing?: boolean;
   /** Bonus-word tiles and their family (Bitcoin orange, Nostr purple). */
   bonusWordCoords?: Map<string, "bitcoin" | "nostr">;
 }
@@ -153,6 +155,7 @@ export function Board({
   disabled = false,
   isFirstMove = false,
   highlightCoords,
+  opponentPlacing = false,
   bonusWordCoords,
 }: BoardProps) {
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -338,7 +341,7 @@ export function Board({
   return (
     <div
       ref={boardRef}
-      className={`board ${disabled ? "disabled" : ""}`}
+      className={`board ${disabled ? "disabled" : ""} ${opponentPlacing ? "opponent-placing" : ""}`}
       style={boardStyle}
     >
       {cells}
