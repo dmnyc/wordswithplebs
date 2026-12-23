@@ -235,7 +235,7 @@ describe("computeProgress", () => {
   });
 
   it("keeps practice out of Challenger and Rack Star but in Wordsmith and skills", () => {
-    const practice = game(5, { source: "practice", opponent: undefined, difficulty: "easy" }, { placed: 7, score: 85, corners: 1 });
+    const practice = game(5, { source: "practice", opponent: undefined, difficulty: "medium" }, { placed: 7, score: 85, corners: 1 });
     const p = computeProgress(ledgerOf([practice]), LAUNCH);
     expect(p.wordsmith.level).toBe(1);
     expect(p.challenger.level).toBe(0);
@@ -243,7 +243,21 @@ describe("computeProgress", () => {
     expect(p.zapathon.value).toBe(5);
     expect(p["big-if-true"]).toMatchObject({ value: 85, level: 4 });
     expect(p.cornered).toMatchObject({ value: 5, level: 2 });
+    expect(p["get-good"].level).toBe(2);
+  });
+
+  it("counts Practice on Easy for Wordsmith and Get Good only", () => {
+    const easy = game(
+      5,
+      { source: "practice", opponent: undefined, difficulty: "easy" },
+      { placed: 7, score: 85, corners: 1, bonusWords: ["BITCOIN", "ZAP"] },
+    );
+    const p = computeProgress(ledgerOf([easy]), LAUNCH);
+    expect(p.wordsmith.level).toBe(1);
     expect(p["get-good"].level).toBe(1);
+    for (const id of ["zapathon", "big-if-true", "cornered", "orange-pilled", "purple-pilled"] as const) {
+      expect(p[id].level).toBe(0);
+    }
   });
 
   it("counts moves even in games I resigned or that went idle", () => {

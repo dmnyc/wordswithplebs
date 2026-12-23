@@ -53,7 +53,11 @@ export function computeProgress(
 ): Record<PrizeFamilyId, FamilyProgress> {
   const games = Object.values(ledger.games);
   const counted = games.filter((g) => countsMoves(g, launchAt));
-  const totals = counted.map(gameTotals);
+  // The skill tiles (words, corners, Zapathons, best move) skip Practice on
+  // Easy, where the computer leaves the board open for them.
+  const totals = counted
+    .filter((g) => !(g.source === "practice" && g.difficulty === "easy"))
+    .map(gameTotals);
 
   const finished = games.filter((g) => isFinished(g, launchAt));
   const peopleFinished = finished.filter((g) => g.source === "people");

@@ -121,15 +121,11 @@ export function usePracticeGame({
       setError(null);
 
       try {
-        // If resuming from a cold refresh, wait briefly for dictionary load.
-        let waitAttempts = 0;
-        while (!getDictionary().isLoaded() && waitAttempts < 50) {
+        // Resuming from a cold refresh: wait for the dictionary, however slow the
+        // connection. Giving up here would leave the game stuck on this turn.
+        while (!getDictionary().isLoaded()) {
           await new Promise((resolve) => setTimeout(resolve, 100));
           if (!mountedRef.current || seq !== turnSeqRef.current) return;
-          waitAttempts++;
-        }
-        if (!getDictionary().isLoaded()) {
-          throw new Error("Dictionary is still loading. Try again in a moment.");
         }
 
         const minDelay = shouldSkipReplyDelay() ? 0 : COMPUTER_REPLY_MIN_MS;

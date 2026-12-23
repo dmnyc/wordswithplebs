@@ -66,7 +66,7 @@ export interface DifficultyBandConfig {
  *
  * Moves are sorted ascending by score (ties broken by shorter word length).
  * - Easy: bottom 35% of valid moves, weighted toward shorter words.
- * - Medium: middle 40%–70% of valid moves.
+ * - Medium: 60%–85% of valid moves.
  * - Hard: top 5% (at most top 3 moves) within 90% of the best available score.
  */
 export const DIFFICULTY_CONFIG: Record<PracticeDifficulty, DifficultyBandConfig> = {
@@ -76,8 +76,8 @@ export const DIFFICULTY_CONFIG: Record<PracticeDifficulty, DifficultyBandConfig>
     favorShortWords: true,
   },
   medium: {
-    minPercentile: 0.4,
-    maxPercentile: 0.7,
+    minPercentile: 0.6,
+    maxPercentile: 0.85,
   },
   hard: {
     minPercentile: 0.95,
