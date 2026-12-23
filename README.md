@@ -31,7 +31,7 @@ The full rules are in the app: tap the rules button next to the score during a g
 
 - **Encrypted games:** game state is encrypted between the two players with NIP-44, and your rack is encrypted to yourself.
 - **Zaps:** zap your opponent after a move or nudge them when it's their turn, with an optional message.
-- **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game.
+- **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game. Replies can carry up to four images with alt text; location data is removed, and nothing uploads until you post.
 - **Notifications:** zaps and thread replies from all your games, with quick replies, reactions, and zaps.
 - **Spam and mutes:** likely spam from strangers is collapsed with its links turned off, in game threads and notifications. It's checked on your device. Your Nostr mute list applies in both places.
 - **Lobby:** see your active and finished games. Games idle for weeks fade, and after 14 days you can declare a game abandoned.

@@ -3,6 +3,7 @@ import { nip19 } from "nostr-tools";
 import {
   TbBolt,
   TbBoltFilled,
+  TbCornerUpLeft,
   TbHeart,
   TbHeartFilled,
   TbMessageCircle,
@@ -54,7 +55,9 @@ import {
   syncZap,
 } from "../stores/noteActionsStore";
 import { withoutMuted } from "../utils/threadModeration";
-import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
+import { parentOf } from "../nostr/threadReply";
+import type { MediaAttachment } from "../nostr/moveCardPost";
+import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
 import { getDefaultNostrClient, subscribeAppSettings } from "../settings/appSettings";
 import type { NostrProfile } from "../types/nostr";
@@ -176,6 +179,20 @@ export function GameThreadModal({
       live = false;
     };
   }, [needsSpamModel]);
+  // Who each post answers. The post itself names its author best; the tag's
+  // word for it stands in when that post isn't here.
+  const repliesTo = useMemo(() => {
+    const authorOf = new Map(allPosts.map((p) => [p.id, p.pubkey]));
+    const out = new Map<string, { id: string; pubkey: string }>();
+    for (const post of allPosts) {
+      const parent = parentOf(post.tags);
+      if (!parent) continue;
+      const pubkey = authorOf.get(parent.id) ?? parent.pubkey;
+      // Adding to your own last post isn't answering anyone.
+      if (pubkey && pubkey !== post.pubkey) out.set(post.id, { id: parent.id, pubkey });
+    }
+    return out;
+  }, [allPosts]);
   const { posts, spamPosts } = useMemo(() => {
     const spamIds =
       spamModel === "ready"
@@ -317,6 +334,8 @@ export function GameThreadModal({
     for (const zap of zapLines) wanted.add(zap.sender).add(zap.recipient);
     for (const post of unmutedPosts) {
       wanted.add(post.pubkey);
+      const answered = repliesTo.get(post.id);
+      if (answered) wanted.add(answered.pubkey);
       for (const seg of splitNoteContent(post.content)) {
         if (seg.type === "mention") wanted.add(seg.pubkey);
       }
@@ -338,7 +357,7 @@ export function GameThreadModal({
         })
         .catch(() => {});
     }
-  }, [unmutedPosts, engagement, zapLines]);
+  }, [unmutedPosts, engagement, zapLines, repliesTo]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -432,6 +451,25 @@ export function GameThreadModal({
     if (pubkey.toLowerCase() === myPubkey.toLowerCase()) return "You";
     const p = profiles[pubkey];
     return p?.displayName || p?.name || shortNpub(pubkey);
+  };
+
+  /** Bring another post in the thread into view and light it up for a moment. */
+  const jumpTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(jumpTimer.current), []);
+  const jumpToPost = (id: string) => {
+    const scroller = listEndRef.current?.closest<HTMLElement>(".thread-scroll");
+    const post = scroller?.querySelector<HTMLElement>(`[data-post-id="${CSS.escape(id)}"]`);
+    if (!scroller || !post) return;
+    pinnedRef.current = false;
+    const offset = post.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroller.scrollTo({
+      top: scroller.scrollTop + offset - Math.max(0, (scroller.clientHeight - post.offsetHeight) / 2),
+      behavior: calm ? "auto" : "smooth",
+    });
+    setHighlightId(id);
+    window.clearTimeout(jumpTimer.current);
+    jumpTimer.current = window.setTimeout(() => setHighlightId(null), FOCUS_HIGHLIGHT_MS);
   };
 
   const toggleTray = (postId: string, kind: OpenPostTray["kind"]) => {
@@ -532,11 +570,12 @@ export function GameThreadModal({
   );
 
   const handlePost = useCallback(
-    async (text: string) => {
+    async (text: string, media: MediaAttachment[]) => {
       if (composeTarget?.kind === "quote") {
         const targetPost = composeTarget.post;
         const result = await publishQuotePost({
           text,
+          media,
           target: {
             id: targetPost.id,
             pubkey: targetPost.pubkey,
@@ -551,20 +590,24 @@ export function GameThreadModal({
       if (!gameContext) throw new Error("This game has no thread yet");
       let eventId: string | undefined;
       let relays: string[] = [];
+      let tags: string[][] = [];
       if (composeTarget?.kind === "reply") {
         const replyTo = composeTarget.post;
         // Answer one post: it is the parent, its thread the root.
         const result = await publishThreadReply({
           text,
+          media,
           parent: { id: replyTo.id, pubkey: replyTo.pubkey, tags: replyTo.tags },
           gameId: gameContext.gameId,
           gameAddress,
         });
         eventId = result.eventId;
         relays = result.relays;
+        tags = result.tags;
       } else {
         const result = await publishShareMessage({
           text,
+          media,
           shareMode: "public-thread",
           recipientPubkey: opponentPubkey || "",
           gameContext,
@@ -573,6 +616,7 @@ export function GameThreadModal({
         if (result.thread) onThreadUpdated(result.thread);
         eventId = result.eventId;
         relays = result.relays ?? [];
+        tags = result.tags ?? [];
       }
       if (eventId && relays.length > 0) {
         const posted: ThreadPostView = {
@@ -580,7 +624,7 @@ export function GameThreadModal({
           pubkey: myPubkey,
           content: text,
           created_at: Math.floor(Date.now() / 1000),
-          tags: [],
+          tags,
           pending: true,
         };
         // Your own post always scrolls into view.
@@ -623,6 +667,11 @@ export function GameThreadModal({
   const renderPost = (post: ThreadPostView, isSpam = false) => {
     const mine = post.pubkey === myPubkey;
     const plainLinks = isSpam || uncheckedIds.has(post.id);
+    const alts = imageAlts(post.tags);
+    const answered = repliesTo.get(post.id);
+    const answeredHere = answered && posts.some((p) => p.id === answered.id);
+    const answeredName =
+      answered && (answered.pubkey === myPubkey ? "you" : nameFor(answered.pubkey));
     const stats = engagement[post.id];
     const localReaction = noteActions.reactions[post.id];
     const localZapSats = noteActions.zaps[post.id] ?? 0;
@@ -689,6 +738,24 @@ export function GameThreadModal({
               {post.pending ? "Posted" : formatWhen(post.created_at)}
             </span>
           </div>
+          {answered && (
+            <div className="thread-reply-to">
+              <TbCornerUpLeft aria-hidden />
+              {answeredHere ? (
+                <button
+                  type="button"
+                  title="Go to that post"
+                  onClick={() => jumpToPost(answered.id)}
+                >
+                  Replying to <strong>{answeredName}</strong>
+                </button>
+              ) : (
+                <span>
+                  Replying to <strong>{answeredName}</strong>
+                </span>
+              )}
+            </div>
+          )}
           <div className="thread-content">
             {trimAroundBlocks(
               splitNoteContent(post.content),
@@ -700,6 +767,7 @@ export function GameThreadModal({
                 <NoteLink
                   key={i}
                   url={seg.url}
+                  alt={alts.get(seg.url)}
                   linkify={!plainLinks}
                 showMedia={!plainLinks}
                 blur={post.pubkey !== myPubkey && !follows?.has(post.pubkey)}

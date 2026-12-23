@@ -20,7 +20,10 @@
  *   address, which is what the text saves and publishes (NIP-27), p-tagged
  *   by the caller's tags.
  *
- * Off here, as a game reply doesn't need them: media, quotes,
+ * - media: pictures from the photo button, a paste or a drop, each with alt
+ *   text. They're cleaned and shrunk when added and upload only at Post.
+ *
+ * Off here, as a game reply doesn't need them: videos, quotes,
  * polls, long-form, proof of work, relay drafts, and the account picker.
  * Reply threading tags are built by the caller's `onPost`.
  */
@@ -42,7 +45,20 @@ import { getModeration, subscribeToModeration } from "../stores/moderationStore"
 import { encodeMentions, type PickedMention } from "../utils/mentions";
 import { createMentionEditor, type MentionEditor } from "../composer/mentionEditor";
 import UserAvatar from "./UserAvatar";
+import { TbPhoto } from "react-icons/tb";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
+import ComposerImages from "./ComposerImages";
+import { IMAGE_TYPES, prepareImage } from "../composer/imagePrep";
+import {
+  getStagedImages,
+  MAX_IMAGES,
+  removeStagedImages,
+  stageImage,
+  subscribeStagedImages,
+  withImageLinks,
+} from "../composer/stagedImages";
+import { ownBlossomServers, uploadStagedImages } from "../nostr/postImages";
+import type { MediaAttachment } from "../nostr/moveCardPost";
 import "./ThreadComposer.css";
 
 const LEGACY_MENTIONS_SUFFIX = "_mentions";
@@ -106,8 +122,11 @@ export interface ThreadComposerProps {
   onCancelContext?: () => void;
   /** People to suggest first for an @mention: those in the thread. */
   mentionCandidates?: NostrProfile[];
-  /** Publish the reply; resolves with the relays that accepted it. */
-  onPost: (text: string) => Promise<{ relays: string[] }>;
+  /**
+   * Publish the reply; resolves with the relays that accepted it. The text
+   * already ends with the links of the images in `media`.
+   */
+  onPost: (text: string, media: MediaAttachment[]) => Promise<{ relays: string[] }>;
   onPosted?: (text: string) => void;
 }
 
@@ -115,7 +134,7 @@ type Phase =
   | { kind: "idle" }
   | { kind: "holdDuplicate" }
   | { kind: "countdown"; left: number }
-  | { kind: "sending" }
+  | { kind: "sending"; uploading?: boolean }
   | { kind: "sent"; relays: string[] }
   | { kind: "failed"; message: string };
 
@@ -139,6 +158,9 @@ function writeStorage(key: string, value: string) {
 function relayName(url: string): string {
   return url.replace(/^wss:\/\//i, "").replace(/\/$/, "");
 }
+
+const imageFiles = (data: DataTransfer): File[] =>
+  Array.from(data.files).filter((f) => f.type.startsWith("image/"));
 
 /** What gets published: the text as written, minus surrounding blank space. */
 function replyTextToPublish(text: string): string {
@@ -181,6 +203,10 @@ export default function ThreadComposer({
   const candidatesRef = useRef(mentionCandidates);
   candidatesRef.current = mentionCandidates;
   const menuOpenRef = useRef(false);
+  const images = useSyncExternalStore(subscribeStagedImages, () => getStagedImages(draftKey));
+  const [adding, setAdding] = useState(0);
+  const [dropping, setDropping] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
@@ -227,6 +253,9 @@ export default function ThreadComposer({
   useEffect(() => {
     if (firstKey.current === draftKey) return;
     firstKey.current = draftKey;
+    // A countdown for the other draft must not send this one.
+    if (timerRef.current !== null) window.clearInterval(timerRef.current);
+    timerRef.current = null;
     const draft = readDraft(draftKey);
     setText(draft);
     editorRef.current?.setText(draft);
@@ -341,14 +370,17 @@ export default function ThreadComposer({
     clearTimer();
     if (sendingRef.current) return; // Post-now and the timer can't both send
     const body = replyTextToPublish(textRef.current);
-    if (!body) {
+    const staged = getStagedImages(draftKey);
+    if (!body && staged.length === 0) {
       setPhase({ kind: "idle" });
       return;
     }
     sendingRef.current = true;
-    setPhase({ kind: "sending" });
+    setPhase({ kind: "sending", uploading: staged.length > 0 });
     try {
-      const { relays } = await onPost(body);
+      const media = await uploadStagedImages(draftKey);
+      if (media.length > 0) setPhase({ kind: "sending" });
+      const { relays } = await onPost(withImageLinks(body, media.map((m) => m.url)), media);
       if (relays.length === 0) {
         setPhase({
           kind: "failed",
@@ -357,6 +389,7 @@ export default function ThreadComposer({
         return;
       }
       writeStorage(LAST_SENT_PREFIX + draftKey, body);
+      removeStagedImages(draftKey, staged.map((i) => i.id));
       setText("");
       editorRef.current?.setText("");
       setPhase({ kind: "sent", relays });
@@ -373,9 +406,9 @@ export default function ThreadComposer({
 
   const startSend = () => {
     const body = replyTextToPublish(text);
-    if (!body || disabled || body.length > maxLength) return;
+    if ((!body && images.length === 0) || adding > 0 || disabled || body.length > maxLength) return;
     if (phase.kind === "countdown" || phase.kind === "sending") return;
-    const isDuplicate = body === readStorage(LAST_SENT_PREFIX + draftKey);
+    const isDuplicate = images.length === 0 && body === readStorage(LAST_SENT_PREFIX + draftKey);
     if (isDuplicate && phase.kind !== "holdDuplicate") {
       setPhase({ kind: "holdDuplicate" });
       return;
@@ -408,14 +441,63 @@ export default function ThreadComposer({
   const nearLimit = length >= maxLength * 0.8;
   const busy = phase.kind === "countdown" || phase.kind === "sending";
   const canSend =
-    Boolean(replyTextToPublish(text)) && length <= maxLength && !disabled && !busy;
+    (Boolean(replyTextToPublish(text)) || images.length > 0) &&
+    adding === 0 &&
+    length <= maxLength &&
+    !disabled &&
+    !busy;
+
+  const addImages = async (files: File[]) => {
+    if (disabled || busy || files.length === 0) return;
+    setPhase({ kind: "idle" });
+    setNotice(null);
+    const room = Math.max(0, MAX_IMAGES - images.length - adding);
+    const chosen = files.slice(0, room);
+    if (chosen.length < files.length) setNotice(`Up to ${MAX_IMAGES} images per post.`);
+    if (chosen.length === 0) return;
+    // Looked up now, so Post doesn't wait on it.
+    void ownBlossomServers();
+    setAdding((n) => n + chosen.length);
+    for (const file of chosen) {
+      try {
+        stageImage(draftKey, await prepareImage(file));
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : "That image couldn't be added.");
+      } finally {
+        setAdding((n) => n - 1);
+      }
+    }
+  };
 
   useEffect(() => {
     editorRef.current?.setDisabled(disabled || busy);
   }, [disabled, busy]);
 
   return (
-    <div className={`thread-composer-box${busy ? " busy" : ""}`}>
+    <div
+      className={`thread-composer-box${busy ? " busy" : ""}${dropping ? " dropping" : ""}`}
+      onPaste={(e) => {
+        // Copied words often come with a picture of themselves: the words win.
+        const files = imageFiles(e.clipboardData);
+        if (files.length === 0 || e.clipboardData.getData("text/plain").trim()) return;
+        e.preventDefault();
+        void addImages(files);
+      }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        setDropping(false);
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        void addImages(imageFiles(e.dataTransfer));
+      }}
+    >
       {context && (
         <div className="tc-context">
           <span className="tc-context-text">{context}</span>
@@ -510,10 +592,21 @@ export default function ThreadComposer({
           )}
         </ul>
       )}
+      <ComposerImages
+        key={draftKey}
+        draftKey={draftKey}
+        images={images}
+        adding={adding}
+        disabled={disabled || busy}
+      />
       <div className="tc-row">
         <div className="tc-status" role="status" aria-live="polite">
           {phase.kind === "countdown" && <span>Tap Post to send now</span>}
-          {phase.kind === "sending" && <span>Posting…</span>}
+          {phase.kind === "sending" && (
+            <span>
+              {phase.uploading ? `Uploading image${images.length === 1 ? "" : "s"}…` : "Posting…"}
+            </span>
+          )}
           {phase.kind === "holdDuplicate" && (
             <span className="tc-warn">
               You just posted this. Press Post again to send it anyway.
@@ -535,6 +628,29 @@ export default function ThreadComposer({
             {length}/{maxLength}
           </span>
         )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept={IMAGE_TYPES.join(",")}
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = ""; // the same file can be picked again
+            void addImages(files);
+          }}
+        />
+        <button
+          type="button"
+          className="emoji-button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => fileRef.current?.click()}
+          disabled={disabled || busy || images.length + adding >= MAX_IMAGES}
+          aria-label="Add images"
+          title="Add images"
+        >
+          <TbPhoto aria-hidden />
+        </button>
         <EmojiButton
           open={emojiOpen}
           onToggle={() => setEmojiOpen((o) => !o)}
