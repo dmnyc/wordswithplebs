@@ -234,20 +234,20 @@
     padding: 12px 24px;
     border: none;
     border-radius: 10px;
-    background: rgba(255, 204, 0, 0.18);
-    color: var(--accent);
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    color: #0b0b0b;
     font-size: 14px;
     font-weight: 700;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: filter 0.15s;
 }
 
-.gameover-action-btn:hover {
-    background: rgba(255, 204, 0, 0.3);
+.gameover-action-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
 }
 
 .gameover-action-btn:disabled {
-    opacity: 0.55;
+    opacity: 0.45;
     cursor: not-allowed;
 }
 
