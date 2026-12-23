@@ -55,7 +55,8 @@ function writeStored(pubkey: string, list: NostrProfile[]) {
   }
 }
 
-async function fetchFollowProfiles(follows: string[]): Promise<NostrProfile[]> {
+/** The newest profiles for these accounts; ones no relay has are left out. */
+export async function fetchFollowProfiles(follows: string[]): Promise<NostrProfile[]> {
   const newest = new Map<string, { at: number; content: string }>();
   for (let i = 0; i < follows.length; i += AUTHORS_PER_REQUEST) {
     const authors = follows.slice(i, i + AUTHORS_PER_REQUEST);

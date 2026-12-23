@@ -67,7 +67,8 @@ async function publishList(kind: number, tags: string[][], content: string, prev
 }
 
 let queue: Promise<unknown> = Promise.resolve();
-function serialized<T>(task: () => Promise<T>): Promise<T> {
+/** One change to a list at a time. */
+export function serialized<T>(task: () => Promise<T>): Promise<T> {
   const run = queue.then(task);
   queue = run.catch(() => undefined);
   return run;
