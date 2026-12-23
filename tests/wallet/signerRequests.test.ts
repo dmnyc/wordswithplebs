@@ -371,4 +371,14 @@ describe("Spark", () => {
     expect(store.get(`spark_wallet_${pubkey}`)).toBe(saved);
     vi.unstubAllEnvs();
   }, 30_000);
+
+  it("finishes even if the wallet drops while the restore reads its balance", async () => {
+    vi.stubEnv("VITE_BREEZ_SPARK_API_KEY", "k");
+    await publishSparkBackup();
+    // The stand-in never counts as connected, so the balance read reconnects.
+    expect(await restoreWalletForUser(pubkey)).toBe(true);
+    expect(importSpark).toHaveBeenCalledTimes(1);
+    expect(signer.decrypts).toBe(1);
+    vi.unstubAllEnvs();
+  }, 10_000);
 });

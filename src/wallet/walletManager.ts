@@ -149,6 +149,11 @@ let restoredForPubkey: string | null = null;
 let restorePromise: Promise<boolean> | null = null;
 let restorePromisePubkey: string | null = null;
 /**
+ * The restore is still opening a wallet, so others that need it should wait.
+ * False once it has one: it then reads the balance, and must not wait on itself.
+ */
+let restoreOpening = false;
+/**
  * A connected NWC wallet the signer declined to encrypt for storage. Kept in
  * memory only, so it works until the page closes or the person signs out.
  */
@@ -572,7 +577,7 @@ async function ensureWalletConnected(wallet: Wallet): Promise<boolean> {
     wallet.kind === WalletKind.SPARK ? isSparkInitialized() : isNwcConnected();
   if (isUp()) return true;
   // The sign-in restore may be opening this very wallet.
-  if (restorePromise) {
+  if (restorePromise && restoreOpening) {
     await restorePromise.catch(() => false);
     if (isUp()) return true;
   }
@@ -1314,6 +1319,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
   }
 
   restorePromisePubkey = pubkey;
+  restoreOpening = true;
   const generation = walletSessionGeneration;
   /** Session is still the one this restore was started for. */
   const stillValid = () =>
@@ -1401,6 +1407,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             setWalletPreference(pubkey, "spark");
             syncSparkStateToStore();
             restoredForPubkey = pubkey;
+            restoreOpening = false;
             await refreshBalance();
             return true;
           }
@@ -1558,6 +1565,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             setWalletPreference(pubkey, "spark");
             syncSparkStateToStore();
             restoredForPubkey = pubkey;
+            restoreOpening = false;
             await refreshBalance(true);
             return true;
           }
