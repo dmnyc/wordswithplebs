@@ -828,7 +828,7 @@ export function LoginScreen({
 
   return (
     <div className="login-screen">
-      <div className="login-card">
+      <div className={`login-card${view.startsWith("create-") ? " login-card--wide" : ""}`}>
         <img
           src="/assets/wwz_logo_stack.svg"
           alt="Words With Zaps"
