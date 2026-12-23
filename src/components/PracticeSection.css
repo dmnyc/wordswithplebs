@@ -190,16 +190,10 @@
     box-shadow: 0 10px 24px rgba(255, 204, 0, 0.22);
 }
 
-.practice-start-btn.secondary {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--text, #f5f5f5);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: none;
-}
-
-.practice-start-btn.secondary:hover {
-    background: rgba(255, 255, 255, 0.13);
-    box-shadow: none;
+.practice-one-game {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted, #9a9a9a);
 }
 
 @media (max-width: 440px) {

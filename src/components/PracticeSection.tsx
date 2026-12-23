@@ -103,68 +103,75 @@ export function PracticeSection({
         </div>
       )}
 
-      <div
-        className="practice-difficulties"
-        role="radiogroup"
-        aria-label="Practice difficulty"
-      >
-        {statuses.map((item) => {
-          const isSelected = selected === item.difficulty;
-          return (
-            <button
-              key={item.difficulty}
-              type="button"
-              role="radio"
-              aria-checked={isSelected}
-              disabled={!item.unlocked}
-              className={`practice-diff-btn ${isSelected ? "selected" : ""} ${
-                !item.unlocked ? "locked" : ""
-              } ${item.beaten ? "beaten" : ""}`}
-              title={
-                item.unlocked
-                  ? `Play ${getComputerLabel(item.difficulty)}`
-                  : item.unlockHint
-              }
-              onClick={() => {
-                if (item.unlocked) setSelected(item.difficulty);
-              }}
-            >
-              <UserAvatar
-                src={getComputerPicture(item.difficulty)}
-                className="practice-avatar"
-              />
-              <span className="practice-diff-top">
-                <span className="practice-diff-name">{getComputerName(item.difficulty)}</span>
-                {!item.unlocked ? (
-                  <TbLock className="practice-diff-icon locked" aria-hidden="true" />
-                ) : item.beaten ? (
-                  <TbCheck className="practice-diff-icon beaten" aria-hidden="true" />
-                ) : null}
-              </span>
-              <span className="practice-diff-level">{item.label}</span>
-              <span className="practice-diff-status">
-                {!item.unlocked
-                  ? item.unlockHint
-                  : item.beaten
-                    ? "Beaten"
-                    : !anyBeaten && item.difficulty === "easy"
-                      ? "Start here"
-                      : "Unlocked"}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* One Practice game at a time: pick an opponent once this one is over. */}
+      {activeSaved ? (
+        <p className="practice-one-game">
+          Finish or forfeit this game to start a new one.
+        </p>
+      ) : (
+        <>
+          <div
+            className="practice-difficulties"
+            role="radiogroup"
+            aria-label="Practice difficulty"
+          >
+            {statuses.map((item) => {
+              const isSelected = selected === item.difficulty;
+              return (
+                <button
+                  key={item.difficulty}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  disabled={!item.unlocked}
+                  className={`practice-diff-btn ${isSelected ? "selected" : ""} ${
+                    !item.unlocked ? "locked" : ""
+                  } ${item.beaten ? "beaten" : ""}`}
+                  title={
+                    item.unlocked
+                      ? `Play ${getComputerLabel(item.difficulty)}`
+                      : item.unlockHint
+                  }
+                  onClick={() => {
+                    if (item.unlocked) setSelected(item.difficulty);
+                  }}
+                >
+                  <UserAvatar
+                    src={getComputerPicture(item.difficulty)}
+                    className="practice-avatar"
+                  />
+                  <span className="practice-diff-top">
+                    <span className="practice-diff-name">{getComputerName(item.difficulty)}</span>
+                    {!item.unlocked ? (
+                      <TbLock className="practice-diff-icon locked" aria-hidden="true" />
+                    ) : item.beaten ? (
+                      <TbCheck className="practice-diff-icon beaten" aria-hidden="true" />
+                    ) : null}
+                  </span>
+                  <span className="practice-diff-level">{item.label}</span>
+                  <span className="practice-diff-status">
+                    {!item.unlocked
+                      ? item.unlockHint
+                      : item.beaten
+                        ? "Beaten"
+                        : !anyBeaten && item.difficulty === "easy"
+                          ? "Start here"
+                          : "Unlocked"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      <button
-        type="button"
-        className={`practice-start-btn ${activeSaved ? "secondary" : ""}`}
-        onClick={() => onStartPractice(selected)}
-      >
-        {activeSaved
-          ? `New game with ${getComputerName(selected)}`
-          : `Play ${getComputerName(selected)}`}
-      </button>
+          <button
+            type="button"
+            className="practice-start-btn"
+            onClick={() => onStartPractice(selected)}
+          >
+            {`Play ${getComputerName(selected)}`}
+          </button>
+        </>
+      )}
     </section>
   );
 }

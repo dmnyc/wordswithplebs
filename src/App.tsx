@@ -587,20 +587,6 @@ function App() {
     setScreen("game");
   };
 
-  const handleStartPractice = useCallback((difficulty: PracticeDifficulty) => {
-    const current = getCurrentUser();
-    if (!current?.pubkey) return;
-    const session = createPracticeSession(current.pubkey, difficulty);
-    savePracticeSession(current.pubkey, session);
-    setGameSession({
-      gameId: session.state.meta.gameId,
-      opponentPubkey: session.state.meta.playerTwo,
-      mode: "practice",
-      practiceDifficulty: session.difficulty,
-    });
-    setScreen("game");
-  }, []);
-
   const handleResumePractice = useCallback((session: PracticeSessionData) => {
     const current = getCurrentUser();
     if (!current?.pubkey) return;
@@ -613,6 +599,26 @@ function App() {
     });
     setScreen("game");
   }, []);
+
+  const handleStartPractice = useCallback((difficulty: PracticeDifficulty) => {
+    const current = getCurrentUser();
+    if (!current?.pubkey) return;
+    // One Practice game at a time (another tab may have started one).
+    const saved = loadPracticeSession(current.pubkey);
+    if (saved?.state.meta.status === "active") {
+      handleResumePractice(saved);
+      return;
+    }
+    const session = createPracticeSession(current.pubkey, difficulty);
+    savePracticeSession(current.pubkey, session);
+    setGameSession({
+      gameId: session.state.meta.gameId,
+      opponentPubkey: session.state.meta.playerTwo,
+      mode: "practice",
+      practiceDifficulty: session.difficulty,
+    });
+    setScreen("game");
+  }, [handleResumePractice]);
 
   // Stable so the memoized GameView doesn't re-render when App does.
   const handleBackToLobby = useCallback(() => {
