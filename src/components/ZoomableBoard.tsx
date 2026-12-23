@@ -5,17 +5,31 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  EDGE_DELAY_MS,
+  HOLD_MS,
+  HOLD_RADIUS,
+  SMALL_SQUARE,
+  edgeVelocity,
+  notifyBoardMoved,
+  registerBoardDragZoom,
+} from "../utils/dragZoom";
+import { BOARD_SIZE } from "../engine/constants";
 import "./ZoomableBoard.css";
 
 interface ZoomableBoardProps {
   children: ReactNode;
   gameId: string;
+  /** The player has tiles on the board that aren't played yet. */
+  placing?: boolean;
 }
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 3;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_SCALE = 2;
+const DRAG_SCALE = 2;
+const DRAG_ZOOM_MS = 180;
 const MOVE_THRESHOLD = 5;
 const ZOOM_HINT_KEY = "wwz_zoom_hint_seen";
 
@@ -47,7 +61,7 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-export function ZoomableBoard({ children, gameId }: ZoomableBoardProps) {
+export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoardProps) {
   const [isTouchDevice] = useState(
     () =>
       typeof navigator !== "undefined" &&
@@ -79,12 +93,19 @@ export function ZoomableBoard({ children, gameId }: ZoomableBoardProps) {
   const lastPanPosRef = useRef({ x: 0, y: 0 });
   const lastTapTimeRef = useRef(0);
   const touchCountRef = useRef(0);
+  const layerTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  // Zoomed in by dragging a tile (not by the player), so it zooms back out.
+  const autoZoomedRef = useRef(false);
+  const tileDraggingRef = useRef(false);
+  const placingRef = useRef(placing);
+  placingRef.current = placing;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
 
   // Reset zoom when game changes
   useEffect(() => {
+    autoZoomedRef.current = false;
     scaleRef.current = 1;
     translateRef.current = { x: 0, y: 0 };
     setScale(1);
@@ -95,7 +116,15 @@ export function ZoomableBoard({ children, gameId }: ZoomableBoardProps) {
     if (!innerRef.current) return;
     const s = scaleRef.current;
     const t = translateRef.current;
-    innerRef.current.style.transform = `scale(${s}) translate(${t.x}px, ${t.y}px)`;
+    const style = innerRef.current.style;
+    style.transform = `scale(${s}) translate(${t.x}px, ${t.y}px)`;
+    // Moving is smoother as a layer, but a layer left on stretches the
+    // zoomed-out board, so drop it when still and the tiles draw sharp.
+    style.willChange = "transform";
+    clearTimeout(layerTimerRef.current);
+    layerTimerRef.current = setTimeout(() => {
+      style.willChange = "";
+    }, 220);
   }, []);
 
   const commitState = useCallback(() => {
@@ -107,15 +136,12 @@ export function ZoomableBoard({ children, gameId }: ZoomableBoardProps) {
     if (!containerRef.current || !innerRef.current) return { x: tx, y: ty };
     const container = containerRef.current.getBoundingClientRect();
     const board = innerRef.current.children[0];
-    if (!board) return { x: tx, y: ty };
+    if (!(board instanceof HTMLElement)) return { x: tx, y: ty };
 
-    // Board's unscaled dimensions
-    const boardRect = board.getBoundingClientRect();
-    const boardW = boardRect.width / scaleRef.current;
-    const boardH = boardRect.height / scaleRef.current;
-
-    const scaledW = boardW * s;
-    const scaledH = boardH * s;
+    // Layout size ignores the current zoom. Measuring the board on screen here
+    // would mix the old zoom with the new one and pull it to the top-left.
+    const scaledW = board.offsetWidth * s;
+    const scaledH = board.offsetHeight * s;
 
     // With transform-origin: 0 0, translate(0,0) shows top-left.
     // To see bottom-right, need negative translate.
@@ -136,6 +162,7 @@ export function ZoomableBoard({ children, gameId }: ZoomableBoardProps) {
   }, []);
 
   const resetZoom = useCallback(() => {
+    autoZoomedRef.current = false;
     scaleRef.current = 1;
     translateRef.current = { x: 0, y: 0 };
     setAnimating(true);
@@ -144,11 +171,146 @@ export function ZoomableBoard({ children, gameId }: ZoomableBoardProps) {
     setTimeout(() => setAnimating(false), 200);
   }, [applyTransform, commitState]);
 
+  // Zoom in while a dragged tile is held still over the board.
+  useEffect(() => {
+    if (!isTouchDevice) return;
+    let holdTimer: ReturnType<typeof setTimeout> | undefined;
+    let frame = 0;
+    let holdAt: { x: number; y: number } | null = null;
+    let aimAt: { x: number; y: number } | null = null;
+    let edgeSince = 0;
+    let lastFrame = 0;
+
+    const zoomIn = () => {
+      const container = containerRef.current;
+      const inner = innerRef.current?.children[0];
+      if (!container || !aimAt || !(inner instanceof HTMLElement)) return;
+      if (scaleRef.current > 1 || inner.offsetWidth / BOARD_SIZE >= SMALL_SQUARE) return;
+      const rect = container.getBoundingClientRect();
+      // This point of the board stays where it is while everything grows.
+      const cx = aimAt.x - rect.left;
+      const cy = aimAt.y - rect.top;
+      const started = performance.now();
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      autoZoomedRef.current = true;
+      setAnimating(false);
+      cancelAnimationFrame(frame);
+      const step = (now: number) => {
+        const p = still ? 1 : clamp((now - started) / DRAG_ZOOM_MS, 0, 1);
+        const s = 1 + (DRAG_SCALE - 1) * (1 - (1 - p) ** 3);
+        scaleRef.current = s;
+        translateRef.current = clampPan(cx / s - cx, cy / s - cy, s);
+        applyTransform();
+        notifyBoardMoved();
+        if (p < 1) {
+          frame = requestAnimationFrame(step);
+          return;
+        }
+        commitState();
+        edgeSince = 0;
+        lastFrame = now;
+        frame = tileDraggingRef.current ? requestAnimationFrame(slide) : 0;
+      };
+      frame = requestAnimationFrame(step);
+    };
+
+    // Runs during a drag on a zoomed-in board: slide it when held at an edge.
+    // The delay lets a tile from the rack cross the bottom edge without sliding.
+    const slide = (now: number) => {
+      const elapsed = Math.min(50, now - lastFrame);
+      lastFrame = now;
+      const container = containerRef.current;
+      if (container && aimAt && autoZoomedRef.current) {
+        const rect = container.getBoundingClientRect();
+        const vx = edgeVelocity(aimAt.x - rect.left, rect.width);
+        const vy = edgeVelocity(aimAt.y - rect.top, rect.height);
+        if (!vx && !vy) edgeSince = 0;
+        else if (!edgeSince) edgeSince = now;
+        else if (now - edgeSince >= EDGE_DELAY_MS) {
+          const s = scaleRef.current;
+          const from = translateRef.current;
+          const to = clampPan(from.x + (vx * elapsed) / s, from.y + (vy * elapsed) / s, s);
+          if (to.x !== from.x || to.y !== from.y) {
+            translateRef.current = to;
+            applyTransform();
+            notifyBoardMoved();
+          }
+        }
+      } else {
+        edgeSince = 0;
+      }
+      frame = requestAnimationFrame(slide);
+    };
+
+    const stopHold = () => {
+      clearTimeout(holdTimer);
+      holdAt = null;
+    };
+
+    const unregister = registerBoardDragZoom({
+      aim(x, y) {
+        aimAt = { x, y };
+        if (!tileDraggingRef.current) {
+          tileDraggingRef.current = true;
+          containerRef.current?.classList.add("tile-dragging");
+          if (autoZoomedRef.current && !frame) {
+            edgeSince = 0;
+            lastFrame = performance.now();
+            frame = requestAnimationFrame(slide);
+          }
+        }
+        if (scaleRef.current > 1) return;
+        if (!holdAt || Math.hypot(x - holdAt.x, y - holdAt.y) > HOLD_RADIUS) {
+          stopHold();
+          holdAt = { x, y };
+          holdTimer = setTimeout(zoomIn, HOLD_MS);
+        }
+      },
+      leave() {
+        aimAt = null;
+        stopHold();
+      },
+      end() {
+        const wasDragging = tileDraggingRef.current;
+        tileDraggingRef.current = false;
+        containerRef.current?.classList.remove("tile-dragging");
+        aimAt = null;
+        stopHold();
+        cancelAnimationFrame(frame);
+        frame = 0;
+        if (!wasDragging) return;
+        if (autoZoomedRef.current && scaleRef.current < DRAG_SCALE) {
+          // Dropped before it finished zooming: they had their square already.
+          resetZoom();
+          return;
+        }
+        commitState();
+        // Give the drop a moment to land; nothing on the board means zoom out.
+        setTimeout(() => {
+          if (autoZoomedRef.current && !placingRef.current && !tileDraggingRef.current) {
+            resetZoom();
+          }
+        }, 60);
+      },
+    });
+    return () => {
+      unregister();
+      stopHold();
+      cancelAnimationFrame(frame);
+    };
+  }, [isTouchDevice, applyTransform, clampPan, commitState, resetZoom]);
+
+  // Played, cleared or taken back: show the whole board again.
+  useEffect(() => {
+    if (!placing && autoZoomedRef.current && !tileDraggingRef.current) resetZoom();
+  }, [placing, resetZoom]);
+
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     touchCountRef.current = e.touches.length;
 
     if (e.touches.length === 2) {
-      // Pinch start
+      // Pinch start: from here the zoom is the player's own.
+      autoZoomedRef.current = false;
       isPinchingRef.current = true;
       hasMovedRef.current = true;
       lastPinchDistRef.current = getTouchDistance(e.touches[0], e.touches[1]);
@@ -264,6 +426,7 @@ export function ZoomableBoard({ children, gameId }: ZoomableBoardProps) {
         const elapsed = now - lastTapTimeRef.current;
         if (elapsed < DOUBLE_TAP_MS && elapsed > 50) {
           // Double-tap: toggle zoom
+          autoZoomedRef.current = false;
           e.preventDefault();
           setAnimating(true);
           if (scaleRef.current > 1) {

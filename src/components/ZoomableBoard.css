@@ -6,7 +6,6 @@
 
 .zoomable-board-inner {
     transform-origin: 0 0;
-    will-change: transform;
 }
 
 .zoomable-board-inner.animating {
@@ -28,6 +27,12 @@
     align-items: center;
     justify-content: center;
     line-height: 0;
+}
+
+/* The button mustn't block the corner square under it from a dragged tile. */
+.zoomable-board-container.tile-dragging .zoom-reset-btn {
+    pointer-events: none;
+    opacity: 0.35;
 }
 
 .zoom-reset-btn:active {
