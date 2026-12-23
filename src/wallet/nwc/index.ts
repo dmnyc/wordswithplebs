@@ -28,6 +28,7 @@ export {
 
 export {
   saveNwcUri,
+  saveNwcCiphertext,
   loadNwcUri,
   hasNwcUri,
   deleteNwcUri,
@@ -46,6 +47,7 @@ export {
   hasNwcBackupEncryptionSupport,
   backupNwcToNostr,
   listNwcBackups,
+  findNwcBackup,
   checkOwnNwcBackupStatus,
   deleteNwcBackupFromNostr,
   type NwcBackupSourceDef,

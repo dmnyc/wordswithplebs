@@ -22,6 +22,7 @@ import {
   decryptDirectMessage,
   hasNip44Support,
 } from "../../nostr/encryption";
+import { SignerReadError } from "../../nostr/signerCheck";
 import { loadNwcUri } from "./storage";
 import {
   parseNwcUri,
@@ -116,6 +117,8 @@ export interface NwcBackupItem {
   isDefault: boolean;
   /** Other apps that also hold a backup of this exact same NWC connection */
   alsoInApps: string[];
+  /** Set when the backup's content can be stored without encrypting it again. */
+  ciphertext?: string;
 }
 
 function withTimeout<T>(
@@ -373,9 +376,99 @@ export async function backupNwcToNostr(
   return ndkEvent;
 }
 
+function decryptBackup(
+  pubkey: string,
+  content: string,
+  method: "nip44" | "nip04",
+): Promise<string> {
+  return method === "nip04"
+    ? withTimeout(
+        decryptDirectMessage(pubkey, content),
+        SIGNER_OPERATION_TIMEOUT_MS,
+        "NIP-04 decryption",
+      )
+    : withTimeout(
+        decryptMessage(pubkey, content),
+        SIGNER_OPERATION_TIMEOUT_MS,
+        "NIP-44 decryption",
+      );
+}
+
+/**
+ * What storage.ts keeps is the bare connection string encrypted to the user
+ * with NIP-44, and that is exactly what our own backup holds, so its content
+ * can be saved as is. Other apps' formats differ.
+ */
+function reusableCiphertext(
+  dTag: string,
+  method: "nip44" | "nip04",
+  content: string,
+  plaintext: string,
+  uri: string,
+): string | undefined {
+  return dTag === WWZ_NWC_BACKUP_DTAG && method === "nip44" && plaintext === uri
+    ? content
+    : undefined;
+}
+
+export interface FoundNwcBackup {
+  uri: string;
+  walletName: string;
+  /** Set when the backup's content can be stored without encrypting it again. */
+  ciphertext?: string;
+}
+
+/**
+ * The backup to restore by itself at sign-in: Words With Zaps' own, else
+ * (unless `ownOnly`) the newest usable one from another app. Each read is a
+ * signer request, so they go one at a time and stop at the first wallet.
+ *
+ * Throws SignerReadError as soon as the signer declines or doesn't answer:
+ * someone who said no isn't asked about the next one. A backup that decrypts
+ * but holds no wallet is skipped.
+ */
+export async function findNwcBackup(
+  pubkey: string,
+  options: { ownOnly?: boolean; stillWanted?: () => boolean } = {},
+): Promise<FoundNwcBackup | null> {
+  const live = selectLiveNwcBackupEvents(
+    await fetchOwnEvents(pubkey, {
+      kinds: [NWC_BACKUP_EVENT_KIND],
+      "#d": options.ownOnly ? [WWZ_NWC_BACKUP_DTAG] : COMPATIBLE_NWC_BACKUP_DTAGS,
+    }),
+  ).sort(
+    // Stable, so the others stay newest first.
+    (a, b) => Number(b.dTag === WWZ_NWC_BACKUP_DTAG) - Number(a.dTag === WWZ_NWC_BACKUP_DTAG),
+  );
+
+  for (const { event, dTag } of live) {
+    if (!event.content) continue;
+    if (options.ownOnly && dTag !== WWZ_NWC_BACKUP_DTAG) continue;
+    if (options.stillWanted && !options.stillWanted()) return null;
+
+    const method = detectNwcBackupEncryption(event);
+    let plaintext: string;
+    try {
+      plaintext = await decryptBackup(pubkey, event.content, method);
+    } catch (cause) {
+      throw new SignerReadError("The signer didn't decrypt the wallet backup.", { cause });
+    }
+    const [wallet] = decodeNwcBackupPlaintext(plaintext);
+    const parsed = wallet && parseNwcUri(wallet.uri);
+    if (!parsed) continue;
+    return {
+      uri: parsed.rawUri,
+      walletName: formatNwcWalletLabel(parsed, wallet.name),
+      ciphertext: reusableCiphertext(dTag, method, event.content, plaintext, parsed.rawUri),
+    };
+  }
+  return null;
+}
+
 /**
  * Discover and decrypt compatible NWC backups across Words With Zaps, Sidecar,
- * zap.cooking, Amethyst, and Wisp.
+ * zap.cooking, Amethyst, and Wisp. One signer request per app, so only for the
+ * list in Wallet Settings that the person opened; see findNwcBackup.
  *
  * Returns deduplicated wallet entries sorted newest-first.
  */
@@ -411,19 +504,7 @@ export async function listNwcBackups(
 
     let plaintext: string;
     try {
-      if (encryptionMethod === "nip04") {
-        plaintext = await withTimeout(
-          decryptDirectMessage(pubkey, event.content),
-          SIGNER_OPERATION_TIMEOUT_MS,
-          "NIP-04 decryption",
-        );
-      } else {
-        plaintext = await withTimeout(
-          decryptMessage(pubkey, event.content),
-          SIGNER_OPERATION_TIMEOUT_MS,
-          "NIP-44 decryption",
-        );
-      }
+      plaintext = await decryptBackup(pubkey, event.content, encryptionMethod);
     } catch (err) {
       console.warn(
         `[NWC Backup] Could not decrypt ${source.appName} backup (${dTag}):`,
@@ -453,6 +534,15 @@ export async function listNwcBackups(
         }
         if (dTag === WWZ_NWC_BACKUP_DTAG) {
           existing.isOwnBackup = true;
+          if (parsed.rawUri === existing.uri) {
+            existing.ciphertext = reusableCiphertext(
+              dTag,
+              encryptionMethod,
+              event.content,
+              plaintext,
+              parsed.rawUri,
+            );
+          }
         }
         // Fill in a custom name (e.g. Amethyst's) only when the newer entry
         // fell back to a generated label (lud16 / relay host / "NWC Wallet").
@@ -481,6 +571,13 @@ export async function listNwcBackups(
         walletPubkey: parsed.walletPubkey,
         isDefault: Boolean(entry.isDefault),
         alsoInApps: [],
+        ciphertext: reusableCiphertext(
+          dTag,
+          encryptionMethod,
+          event.content,
+          plaintext,
+          parsed.rawUri,
+        ),
       });
     }
   }
@@ -599,6 +696,7 @@ export default {
   hasNwcBackupEncryptionSupport,
   backupNwcToNostr,
   listNwcBackups,
+  findNwcBackup,
   checkOwnNwcBackupStatus,
   deleteNwcBackupFromNostr,
 };
