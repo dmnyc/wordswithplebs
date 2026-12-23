@@ -675,13 +675,6 @@
 .note-zap-amount {
     flex: 1;
     width: 0;
-    -moz-appearance: textfield;
-}
-
-.note-zap-amount::-webkit-outer-spin-button,
-.note-zap-amount::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
 }
 
 .note-zap-amount:focus,
@@ -737,6 +730,7 @@
 
 .note-zap-error {
     color: #ff6b6b;
+    overflow-wrap: anywhere;
 }
 
 @keyframes notification-tray-in {

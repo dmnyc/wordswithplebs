@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import AmountInput from "./AmountInput";
 import Modal from "./Modal";
 import "./ZapNudgeModal.css";
 
@@ -81,16 +82,13 @@ export function ProfileZapModal({
             </button>
           ))}
           {selectedAmount === "custom" ? (
-            <input
+            <AmountInput
               ref={customInputRef}
-              type="number"
-              inputMode="numeric"
               className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
               placeholder="sats"
               aria-label="Custom zap amount in sats"
               value={customAmount}
-              min={1}
-              onChange={(e) => setCustomAmount(e.target.value.slice(0, 6))}
+              onValueChange={setCustomAmount}
               disabled={!walletConnected}
             />
           ) : (

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Achievement } from "../utils/achievements";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import AmountInput from "./AmountInput";
 import "./AchievementModal.css";
 
 interface AchievementModalProps {
@@ -166,14 +167,13 @@ export function AchievementModal({
               </div>
 
               <div className="achievement-custom-row">
-                <input
+                <AmountInput
                   className="achievement-custom-input"
-                  type="number"
-                  min={1}
                   placeholder="Custom amount"
+                  aria-label="Custom zap amount in sats"
                   value={customAmount}
-                  onChange={(e) => {
-                    setCustomAmount(e.target.value.slice(0, 6));
+                  onValueChange={(value) => {
+                    setCustomAmount(value);
                     setSelectedAmount("custom");
                   }}
                   onFocus={() => setSelectedAmount("custom")}

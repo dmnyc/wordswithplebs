@@ -7,6 +7,7 @@ import {
 import type { GameStatus } from "../types/game";
 import type { GameEndStats } from "../utils/gameStats";
 import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
+import AmountInput from "./AmountInput";
 import Modal from "./Modal";
 import { NotePreview } from "./ShareControls";
 import type { ImageStatus } from "../utils/canvasReadback";
@@ -520,20 +521,13 @@ export function GameOverModal({
               </button>
             ))}
             {selectedAmount === "custom" ? (
-              <input
+              <AmountInput
                 ref={customInputRef}
                 className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
-                type="number"
-                inputMode="numeric"
-                min={1}
                 placeholder="sats"
                 aria-label="Custom zap amount in sats"
                 value={customAmount}
-                onChange={(event) =>
-                  setCustomAmount(
-                    event.target.value.replace(/[^\d]/g, "").slice(0, 6),
-                  )
-                }
+                onValueChange={setCustomAmount}
                 onBlur={() => {
                   if (customAmountValue > 0) {
                     setZapNudgeDefaultAmount(customAmountValue);
