@@ -214,6 +214,49 @@
     flex: none;
 }
 
+/* Who a post answers; tapping it goes to that post. */
+.thread-reply-to {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 1px 0 3px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.thread-reply-to svg {
+    flex: none;
+}
+
+.thread-reply-to button,
+.thread-reply-to span {
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.thread-reply-to button {
+    cursor: pointer;
+}
+
+.thread-reply-to button:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
+.thread-reply-to strong {
+    color: #c8c8c8;
+    font-weight: 600;
+}
+
 .thread-content {
     color: #dcdcdc;
     font-size: 14px;

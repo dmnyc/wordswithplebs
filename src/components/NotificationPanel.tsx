@@ -3,6 +3,7 @@ import { useNotifications } from "../hooks/useNotifications";
 import { fetchProfile } from "../nostr/profiles";
 import { getCurrentUser } from "../nostr/client";
 import { publishThreadReply } from "../nostr/share";
+import type { MediaAttachment } from "../nostr/moveCardPost";
 import type { NostrProfile } from "../types/nostr";
 import type { OpenGameHandler, OpenGameOptions } from "../types/game";
 import {
@@ -23,7 +24,7 @@ import {
 import { getUserGamesSnapshot, subscribeUserGames } from "../stores/userGamesStore";
 import { isMutedNotification } from "../utils/mute";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
-import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
+import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import UserAvatar from "./UserAvatar";
 import ThreadComposer from "./ThreadComposer";
 import NoteLink from "./NoteLink";
@@ -260,9 +261,10 @@ export default function NotificationPanel({
       return next;
     });
 
-  const reply = (n: Notification) => (text: string) =>
+  const reply = (n: Notification) => (text: string, media: MediaAttachment[]) =>
     publishThreadReply({
       text,
+      media,
       parent: {
         id: n.eventId ?? "",
         pubkey: n.fromPubkey,
@@ -276,7 +278,12 @@ export default function NotificationPanel({
   // Links in likely spam stay plain text and its media never loads: bait is
   // what that group is for.
   // Media from anyone you don't follow is blurred until you tap it.
-  const renderContent = (content: string, linkify: boolean, author: string) =>
+  const renderContent = (
+    content: string,
+    linkify: boolean,
+    author: string,
+    alts?: Map<string, string>,
+  ) =>
     trimAroundBlocks(splitNoteContent(content), (url) => linkify && isBlockLink(url)).map((seg, i) =>
       seg.type === "text" ? (
         <span key={i}>{seg.text}</span>
@@ -284,6 +291,7 @@ export default function NotificationPanel({
         <NoteLink
           key={i}
           url={seg.url}
+          alt={alts?.get(seg.url)}
           linkify={linkify}
           showMedia={linkify}
           blur={author !== myPubkey && !follows?.has(author)}
@@ -436,10 +444,10 @@ export default function NotificationPanel({
               title="Open in the game thread"
               onClick={openPostFromClick(n)}
             >
-              {renderContent(n.content.trim(), !isSpam, n.fromPubkey)}
+              {renderContent(n.content.trim(), !isSpam, n.fromPubkey, imageAlts(n.tags ?? []))}
             </div>
           ) : (
-            <div className="notification-item-comment">{renderContent(n.content.trim(), !isSpam, n.fromPubkey)}</div>
+            <div className="notification-item-comment">{renderContent(n.content.trim(), !isSpam, n.fromPubkey, imageAlts(n.tags ?? []))}</div>
           ))}
         {canReply && (
           <div className="notification-item-actions">

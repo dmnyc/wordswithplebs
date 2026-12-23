@@ -633,18 +633,19 @@ export async function publishShareMessage(options: {
   replyTo?: string;
   gameContext?: GameThreadContext;
   gameThread?: GameThreadState | null;
-  /** An image already linked in `text`, described with a NIP-92 imeta tag. */
-  media?: MediaAttachment | null;
+  /** Images already linked in `text`, each described with a NIP-92 imeta tag. */
+  media?: MediaAttachment | MediaAttachment[] | null;
 }): Promise<{
   eventId?: string;
   thread?: GameThreadState | null;
   /** Relays that accepted the post. */
   relays?: string[];
+  /** The post's tags, for showing it before the relays return it. */
+  tags?: string[][];
 }> {
   const { text, shareMode, recipientPubkey, replyTo, gameContext, gameThread } =
     options;
-  const withMedia = (tags: string[][]) =>
-    options.media ? [...tags, imetaTag(options.media)] : tags;
+  const withMedia = (tags: string[][]) => [...tags, ...[options.media ?? []].flat().map(imetaTag)];
   const selfPubkey = getCurrentUser()?.pubkey;
 
   const recipientReadRelays = recipientPubkey
@@ -716,6 +717,7 @@ export async function publishShareMessage(options: {
       eventId: event.id,
       thread: updatedThread,
       relays: Array.from(confirmedRelays).map((r) => r.url),
+      tags: event.tags,
     };
   }
 
@@ -977,7 +979,9 @@ export async function publishThreadReply(options: {
   parent: ThreadEventRef;
   gameId?: string;
   gameAddress?: string;
-}): Promise<{ eventId?: string; relays: string[] }> {
+  /** Images already linked in `text`. */
+  media?: MediaAttachment[];
+}): Promise<{ eventId?: string; relays: string[]; tags: string[][] }> {
   const { text, parent } = options;
   const self = getCurrentUser()?.pubkey;
   const gameAddress = options.gameAddress ?? gameAddressOf(parent.tags);
@@ -993,6 +997,7 @@ export async function publishThreadReply(options: {
     relayHintFor,
     fallbackHint: cached?.relayHint,
   });
+  tags.push(...(options.media ?? []).map(imetaTag));
 
   const recipients = Array.from(
     new Set(tags.filter((t) => t[0] === "p").map((t) => t[1])),
@@ -1033,7 +1038,7 @@ export async function publishThreadReply(options: {
     noteOwnThreadPost(gameId);
   }
 
-  return { eventId: event.id, relays };
+  return { eventId: event.id, relays, tags };
 }
 
 export interface GameZapTimestamp {
