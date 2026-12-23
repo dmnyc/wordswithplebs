@@ -145,7 +145,6 @@ export function ScoreBoard({
               <line x1="19" y1="12" x2="5" y2="12" />
               <polyline points="12 19 5 12 12 5" />
             </svg>
-            <span className="back-btn-label">All games</span>
             {otherWaitingGamesCount > 0 && (
               <span className="back-turn-badge" aria-hidden="true">
                 {backBadgeText}
