@@ -94,7 +94,22 @@
     color: var(--text);
 }
 
+/* First page heading: the WWZ tiles beside the name */
+.rules-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.rules-brand-logo {
+    display: block;
+    height: 28px;
+    width: auto;
+}
+
 .rules-page-summary {
+    text-wrap: balance;
     margin: 4px 0 0;
     font-size: 14px;
     line-height: 1.45;
