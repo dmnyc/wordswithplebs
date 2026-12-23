@@ -2235,7 +2235,10 @@ export function GameView({
         )}
       </div>
 
-      <ZoomableBoard gameId={gameId}>
+      <ZoomableBoard
+        gameId={gameId}
+        placing={pendingPlacements.length > 0 || pendingBlankPosition !== null}
+      >
         <Board
           board={
             devBonusTiles
