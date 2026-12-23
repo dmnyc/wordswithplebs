@@ -93,16 +93,19 @@ async function repairGame(gameId: string): Promise<string> {
   const gamestrTags: string[][] = [
     ["d", `${GAMESTR_GAME_ID}:${user.pubkey}:${gameId}`],
     ["game", GAMESTR_GAME_ID],
+    ["i", "https://wordswithzaps.top"],
+    ["k", "web"],
     ["matchid", gameId],
     ["score", String(myScore)],
     ["score:highestword", String(stats.highestWordScore)],
     ["highestword", stats.highestWord.toUpperCase()],
     ["p", user.pubkey],
-    ["state", "completed"],
+    ["state", "active"],
     ["result", outcome],
     ["mode", "multiplayer"],
     ["t", "puzzle"],
     ["t", "multiplayer"],
+    ["platform", "web"],
     ["alt", `Words With Zaps score: ${myScore} pts (best word: ${stats.highestWord.toUpperCase()} for ${stats.highestWordScore} pts)`],
   ];
 

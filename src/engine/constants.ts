@@ -166,7 +166,8 @@ export function createTileBag(): string[] {
 // Bonus words — bitcoin/nostr easter egg (2x word score)
 export const BONUS_WORD_MULTIPLIER = 2;
 
-export const BONUS_WORDS = new Set([
+// Bitcoin words show orange on the board, Nostr words purple.
+export const BITCOIN_BONUS_WORDS = new Set([
   "BIP",
   "BIPS",
   "BITCOIN",
@@ -187,27 +188,56 @@ export const BONUS_WORDS = new Set([
   "MEMES",
   "MEMPOOL",
   "MEMPOOLS",
-  "NIP",
-  "NIPS",
   "NODE",
   "NODES",
   "NONCE",
   "NONCES",
-  "NOSTR",
   "PLEB",
   "PLEBS",
-  "NYM",
-  "NYMS",
-  "PUBKEY",
-  "PUBKEYS",
-  "RELAY",
-  "RELAYS",
   "SAT",
   "SATOSHI",
   "SATS",
   "YOLO",
+]);
+
+// Protocol terms only, never client or app names.
+export const NOSTR_BONUS_WORDS = new Set([
+  "BLOSSOM",
+  "BLOSSOMS",
+  "BUNKER",
+  "BUNKERS",
+  "NIP",
+  "NIPS",
+  "NOSTR",
+  "NOSTRICH",
+  "NOSTRICHES",
+  "NYM",
+  "NYMS",
+  "OUTBOX",
+  "OUTBOXES",
+  "PUBKEY",
+  "PUBKEYS",
+  "RELAY",
+  "RELAYED",
+  "RELAYING",
+  "RELAYS",
+  "REPOST",
+  "REPOSTED",
+  "REPOSTING",
+  "REPOSTS",
+  "SIGNER",
+  "SIGNERS",
   "ZAP",
+  "ZAPPED",
+  "ZAPPER",
+  "ZAPPERS",
+  "ZAPPING",
   "ZAPS",
+]);
+
+export const BONUS_WORDS = new Set([
+  ...BITCOIN_BONUS_WORDS,
+  ...NOSTR_BONUS_WORDS,
 ]);
 
 export function isBonusWord(word: string): boolean {

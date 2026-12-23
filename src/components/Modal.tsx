@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { TbArrowsMaximize, TbArrowsMinimize } from "react-icons/tb";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./Modal.css";
@@ -13,6 +14,22 @@ interface ModalProps {
   onClose: () => void;
   children?: ReactNode;
   footer?: ReactNode;
+  /**
+   * Lets the dialog widen on desktop, like the notifications panel, with a
+   * button beside the close button. The choice is remembered under this key.
+   */
+  expandKey?: string;
+}
+
+const wideStorageKey = (key: string) => `wwz_modal_wide_${key}`;
+
+function readWide(key?: string): boolean {
+  if (!key) return false;
+  try {
+    return localStorage.getItem(wideStorageKey(key)) === "1";
+  } catch {
+    return false;
+  }
 }
 
 export function Modal({
@@ -24,8 +41,20 @@ export function Modal({
   onClose,
   children,
   footer,
+  expandKey,
 }: ModalProps) {
   const titleId = useId();
+  const [wide, setWide] = useState(() => readWide(expandKey));
+  const toggleWide = () =>
+    setWide((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(wideStorageKey(expandKey!), next ? "1" : "0");
+      } catch {
+        /* storage blocked */
+      }
+      return next;
+    });
   const overlayRef = useRef<HTMLDivElement>(null);
   useBodyScrollLock(open);
 
@@ -61,7 +90,7 @@ export function Modal({
       }}
     >
       <div
-        className={`wwz-modal t-modal ${motion}${className ? ` ${className}` : ""}`}
+        className={`wwz-modal t-modal ${motion}${expandKey && wide ? " wwz-modal--wide" : ""}${className ? ` ${className}` : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
@@ -77,6 +106,18 @@ export function Modal({
             >
               {title}
             </h2>
+          )}
+          {expandKey && (
+            <button
+              className="wwz-modal-close wwz-modal-expand"
+              type="button"
+              onClick={toggleWide}
+              title={wide ? "Shrink" : "Expand"}
+              aria-label={wide ? "Shrink" : "Expand"}
+              aria-pressed={wide}
+            >
+              {wide ? <TbArrowsMinimize /> : <TbArrowsMaximize />}
+            </button>
           )}
           <button
             className="wwz-modal-close"

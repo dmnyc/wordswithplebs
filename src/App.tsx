@@ -12,6 +12,7 @@ import GameView, { type ThreadRequest } from "./components/GameView";
 import type { OpenGameHandler } from "./types/game";
 import NavBar from "./components/NavBar";
 import AboutModal, { type AboutTab } from "./components/AboutModal";
+import GameRulesModal from "./components/GameRulesModal";
 import RelayListModal from "./components/RelayListModal";
 import ZapAnimation from "./components/ZapAnimation";
 import { sendPayment } from "./wallet/walletManager";
@@ -138,6 +139,10 @@ function App() {
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   // About and Support share one dialog; the tab is kept while it animates out.
   const [showAboutModal, setShowAboutModal] = useState(false);
+  // How to Play from the menu, so the rules are reachable outside a game.
+  const [showRules, setShowRules] = useState(false);
+  const handleOpenRules = useCallback(() => setShowRules(true), []);
+  const handleCloseRules = useCallback(() => setShowRules(false), []);
   const [aboutTab, setAboutTab] = useState<AboutTab>("about");
   const [showRelayListModal, setShowRelayListModal] = useState(false);
   const [showZapAnimation, setShowZapAnimation] = useState(false);
@@ -653,6 +658,7 @@ function App() {
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
+            onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -688,6 +694,7 @@ function App() {
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
+            onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -734,6 +741,8 @@ function App() {
           />
         )}
       </Suspense>
+
+      <GameRulesModal open={showRules} onClose={handleCloseRules} />
 
       <AboutModal
         open={showAboutModal}

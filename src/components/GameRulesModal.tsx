@@ -109,7 +109,7 @@ export function GameRulesModal({ open, onClose, initialSection }: GameRulesModal
   );
 
   return (
-    <Modal open={open} title="How to Play" className="rules-modal" onClose={onClose} footer={footer}>
+    <Modal open={open} title="How to Play" className="rules-modal" onClose={onClose} expandKey="rules" footer={footer}>
       <div ref={tabsRef} className="rules-tabs-scroll">
         <SlidingTabs
           className="rules-tabs"
