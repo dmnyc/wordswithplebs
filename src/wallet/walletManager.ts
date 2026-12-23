@@ -32,6 +32,8 @@ import {
   setWalletUsdbBalance,
   setWalletStableBalanceActive,
   setWalletLoading,
+  setWalletUnreachable,
+  updateWalletName,
   setWalletLastSync,
 } from "./walletStore";
 import {
@@ -59,6 +61,7 @@ import {
   listSparkBackups,
   restoreSparkBackup,
   hasEncryptionSupport,
+  type SparkBackupEntry,
 } from "./spark/backup";
 import {
   isBitcoinConnectEnabled,
@@ -92,8 +95,10 @@ import {
   loadNwcUri,
   hasNwcUri,
   deleteNwcUri,
+  locateNwcBackups,
   findNwcBackup,
   type NwcState,
+  type NwcBackupLocation,
 } from "./nwc";
 import {
   getCurrentUser,
@@ -229,7 +234,9 @@ function ensureNwcWalletInStore(
 
   const existing = getWalletByKind(WalletKind.NWC);
   if (existing) {
+    const replaced = existing.data?.walletPubkey !== walletData.walletPubkey;
     updateWalletData(existing.id, walletData);
+    if (replaced || customName) updateWalletName(existing.id, displayName);
     if (!existing.active) {
       setActiveWallet(existing.id);
     }
@@ -259,6 +266,32 @@ function syncSparkStateToStore(): void {
     );
   }
   setWalletStableBalanceActive(Boolean(sparkState.stableBalanceActive));
+  if (sparkState.syncFailed !== undefined && sparkState.initialized) {
+    setWalletUnreachable(sparkState.syncFailed && getWalletStoreState().balance === null);
+  }
+}
+
+/**
+ * Show the wallet saved in this browser even though it didn't open, so there
+ * is something to try again or switch from.
+ */
+function showUnreachableWallet(pubkey: string): void {
+  const active = getActiveWallet();
+  if (!active) {
+    const pref = getWalletPreference(pubkey);
+    const kind =
+      pref === "nwc" || !hasSparkMnemonic(pubkey) ? WalletKind.NWC : WalletKind.SPARK;
+    if (pref === "none" || pref === "bitcoin-connect" || !hasSavedWallet(kind, pubkey)) return;
+    const wallet = addWallet(
+      kind,
+      kind === WalletKind.NWC ? "NWC Wallet" : "Spark Wallet",
+      kind === WalletKind.NWC ? { pubkey } : { pubkey, hasMnemonic: true },
+    );
+    setActiveWallet(wallet.id);
+  } else if (active.kind === WalletKind.SPARK ? isSparkInitialized() : isNwcConnected()) {
+    return;
+  }
+  if (getWalletStoreState().balance === null) setWalletUnreachable(true);
 }
 
 function syncNwcStateToStore(): void {
@@ -675,10 +708,14 @@ export async function refreshBalance(
 
   try {
     setWalletLoading(true);
+    setWalletUnreachable(false);
 
     const connected = await ensureWalletConnected(wallet);
     if (!connected) {
-      if (stillActive()) setWalletBalance(null);
+      if (stillActive()) {
+        setWalletBalance(null);
+        setWalletUnreachable(true);
+      }
       return null;
     }
 
@@ -710,11 +747,20 @@ export async function refreshBalance(
     if (balance !== null && balance !== undefined && stillActive()) {
       setWalletBalance(balance);
       setWalletLastSync(Date.now());
+    } else if (
+      wallet.kind === WalletKind.NWC &&
+      stillActive() &&
+      getNwcState().capabilities?.balance
+    ) {
+      setWalletUnreachable(true);
     }
     return balance ?? null;
   } catch (e) {
     console.error("[WalletManager] Failed to refresh balance:", e);
-    if (stillActive()) setWalletBalance(null);
+    if (stillActive()) {
+      setWalletBalance(null);
+      setWalletUnreachable(true);
+    }
     return null;
   } finally {
     setWalletLoading(false);
@@ -1473,148 +1519,105 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
         }
       }
 
-      // 4. Cross-device Nostr NWC backup (when user's preference is NWC)
-      if (pref === "nwc" && hasEncryptionSupport()) {
-        try {
-          startLoading();
-          await ensureNDK().catch(() => {});
-          const candidate = await findNwcBackup(pubkey, { stillWanted: canClaim });
+      // 4. Online backups, for a new device or cleared storage. Finding them
+      // needs no signer, so when no wallet was chosen here yet, the one backed
+      // up last is opened, and it is the only one the signer is asked to read.
+      if (!hasEncryptionSupport()) return false;
+      // A wallet saved here that didn't open stays the one to try again.
+      if (pref === null && (hasSparkMnemonic(pubkey) || hasNwcUri(pubkey))) return false;
+      await ensureNDK().catch(() => {});
 
-          if (candidate) {
-            if (!canClaim()) {
-              return false;
-            }
-            // shouldCommit is evaluated after verification and before the swap,
-            // so a wallet the user connected meanwhile is never torn down.
-            const nwcState = await connectNwcWallet(candidate.uri, {
-              shouldCommit: canClaim,
-            });
+      const restoreNwc = async (backups: NwcBackupLocation[]): Promise<boolean | null> => {
+        if (backups.length === 0) return null;
+        startLoading();
+        const candidate = await findNwcBackup(pubkey, backups, { stillWanted: canClaim });
+        if (!candidate) return canClaim() ? null : false;
+        if (!canClaim()) return false;
+        let nwcState: NwcState;
+        try {
+          // shouldCommit is evaluated after verification and before the swap,
+          // so a wallet the user connected meanwhile is never torn down.
+          nwcState = await connectNwcWallet(candidate.uri, { shouldCommit: canClaim });
+        } catch (e) {
+          // Can't reach it right now: keep it, so it can be tried again.
+          if (!(e instanceof NwcConnectAbortedError) && candidate.ciphertext && canClaim()) {
             await keepNwcUri(pubkey, candidate.uri, candidate.ciphertext);
-            ensureNwcWalletInStore(
-              pubkey,
-              nwcState,
-              candidate.uri,
-              candidate.walletName,
-            );
             setWalletPreference(pubkey, "nwc");
-            syncNwcStateToStore();
-            restoredForPubkey = pubkey;
-            return true;
           }
-        } catch (e) {
-          // Superseded by a user connect, logout, or another wallet: stop here.
-          if (e instanceof NwcConnectAbortedError) return false;
-          if (e instanceof SignerReadError) return false;
-          console.warn(
-            "[WalletManager] Nostr NWC backup auto-restore skipped:",
-            e,
-          );
+          throw e;
         }
-      }
+        await keepNwcUri(pubkey, candidate.uri, candidate.ciphertext);
+        ensureNwcWalletInStore(pubkey, nwcState, candidate.uri, candidate.walletName);
+        setWalletPreference(pubkey, "nwc");
+        syncNwcStateToStore();
+        restoredForPubkey = pubkey;
+        return true;
+      };
 
-      // 5. Cross-device Nostr Spark backup (only if no local wallet exists: one
-      // that is slow to start must not be overwritten, and importing deletes
-      // the saved copy when it fails)
-      if (
-        (pref === "spark" || pref === null) &&
-        !hasSparkMnemonic(pubkey) &&
-        getBreezApiKey() &&
-        hasEncryptionSupport()
-      ) {
+      const restoreSpark = async (candidate: SparkBackupEntry): Promise<boolean> => {
+        // The user may have left or connected a wallet in the meantime.
+        if (!canClaim()) return false;
+        startLoading();
+        const mnemonic = await restoreSparkBackup(pubkey, candidate);
+        if (!canClaim()) return false;
+        // Before opening it: if it doesn't start, it stays saved to try again.
+        setWalletPreference(pubkey, "spark");
+        await importSparkWallet(pubkey, mnemonic, getBreezApiKey(), candidate.content);
+        if (!stillValid()) {
+          if (userLeft()) {
+            await disconnectSparkWallet().catch(() => {});
+          }
+          return false;
+        }
         try {
-          if (pref === "spark") {
-            startLoading();
-          }
-          await ensureNDK().catch(() => {});
-          const backups = await listSparkBackups(pubkey);
-          const candidate =
-            backups.find((b) => b.client === "wordswithzaps") ||
-            (pref === "spark" ? backups[0] : undefined);
-
-          if (candidate) {
-            // Re-check that user is still logged in and hasn't connected a wallet in the meantime
-            if (!canClaim()) {
-              return false;
-            }
-
-            startLoading();
-            const mnemonic = await restoreSparkBackup(pubkey, candidate);
-
-            if (!canClaim()) {
-              return false;
-            }
-
-            await importSparkWallet(
-              pubkey,
-              mnemonic,
-              getBreezApiKey(),
-              candidate.content,
-            );
-            if (!stillValid()) {
-              if (userLeft()) {
-                await disconnectSparkWallet().catch(() => {});
-              }
-              return false;
-            }
-            try {
-              localStorage.setItem(`wwz_backup_confirmed_${pubkey}`, "true");
-            } catch {
-              // ignore
-            }
-            ensureSparkWalletInStore(pubkey);
-            setWalletPreference(pubkey, "spark");
-            syncSparkStateToStore();
-            restoredForPubkey = pubkey;
-            restoreOpening = false;
-            await refreshBalance(true);
-            return true;
-          }
-        } catch (e) {
-          if (e instanceof SignerReadError) return false;
-          console.warn(
-            "[WalletManager] Nostr Spark backup auto-restore skipped:",
-            e,
-          );
+          localStorage.setItem(`wwz_backup_confirmed_${pubkey}`, "true");
+        } catch {
+          // ignore
         }
-      }
+        ensureSparkWalletInStore(pubkey);
+        syncSparkStateToStore();
+        restoredForPubkey = pubkey;
+        restoreOpening = false;
+        await refreshBalance(true);
+        return true;
+      };
 
-      // 6. Cross-device Words With Zaps NWC backup (only our own d-tag when no pref set)
-      if (pref === null && hasEncryptionSupport()) {
-        try {
-          await ensureNDK().catch(() => {});
-          const ownBackup = await findNwcBackup(pubkey, {
-            ownOnly: true,
-            stillWanted: canClaim,
-          });
-          if (ownBackup) {
-            if (!canClaim()) {
-              return false;
-            }
-            startLoading();
-            const nwcState = await connectNwcWallet(ownBackup.uri, {
-              shouldCommit: canClaim,
-            });
-            await keepNwcUri(pubkey, ownBackup.uri, ownBackup.ciphertext);
-            ensureNwcWalletInStore(
-              pubkey,
-              nwcState,
-              ownBackup.uri,
-              ownBackup.walletName,
-            );
-            setWalletPreference(pubkey, "nwc");
-            syncNwcStateToStore();
-            restoredForPubkey = pubkey;
-            return true;
+      try {
+        if (pref === "nwc") {
+          startLoading();
+          if (await restoreNwc(await locateNwcBackups(pubkey))) return true;
+        } else if (pref === "spark" || pref === null) {
+          if (pref === "spark") startLoading();
+          const [sparkBackups, nwcBackups] = await Promise.all([
+            // Never over a saved wallet: it may only be slow to start.
+            getBreezApiKey() && !hasSparkMnemonic(pubkey)
+              ? listSparkBackups(pubkey)
+              : Promise.resolve([]),
+            pref === null
+              ? locateNwcBackups(pubkey, { ownOnly: true }).catch(() => [])
+              : Promise.resolve([]),
+          ]);
+          const spark =
+            sparkBackups.find((b) => b.client === "wordswithzaps") ||
+            (pref === "spark" ? sparkBackups[0] : undefined);
+          const nwcIsNewer =
+            nwcBackups.length > 0 &&
+            (!spark || nwcBackups[0].createdAt > spark.createdAt);
+
+          if (nwcIsNewer) {
+            const restored = await restoreNwc(nwcBackups);
+            if (restored !== null) return restored;
           }
-        } catch (e) {
-          // Superseded by a user connect, logout, or another wallet: stop here.
-          if (e instanceof NwcConnectAbortedError) return false;
-          if (e instanceof SignerReadError) return false;
-          console.warn(
-            "[WalletManager] Cross-device NWC backup auto-restore skipped:",
-            e,
-          );
+          // Only reached past an NWC backup if that one held no wallet.
+          if (spark) return await restoreSpark(spark);
         }
+      } catch (e) {
+        // Superseded, declined, or the wallet didn't open. Don't quietly open
+        // the other kind of wallet instead.
+        if (!(e instanceof NwcConnectAbortedError || e instanceof SignerReadError)) {
+          console.warn("[WalletManager] Restoring from an online backup failed:", e);
+        }
+        return false;
       }
 
       if (stillValid()) {
@@ -1631,7 +1634,11 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
   restorePromise = thisRestore;
 
   try {
-    return await thisRestore;
+    const restored = await thisRestore;
+    if (!restored && stillValid() && !isBitcoinConnectConnected()) {
+      showUnreachableWallet(pubkey);
+    }
+    return restored;
   } finally {
     if (restorePromise === thisRestore) {
       restorePromise = null;

@@ -670,6 +670,7 @@ function App() {
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
+            walletUnreachable={walletState.unreachable}
             walletType={walletType}
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}
@@ -706,6 +707,7 @@ function App() {
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
+            walletUnreachable={walletState.unreachable}
             walletType={walletType}
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}

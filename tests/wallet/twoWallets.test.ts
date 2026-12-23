@@ -81,6 +81,7 @@ vi.mock("../../src/wallet/nwc", () => ({
   loadNwcUri: async (pubkey: string) => nwcUris.get(pubkey) ?? null,
   hasNwcUri: (pubkey: string) => nwcUris.has(pubkey),
   deleteNwcUri: (pubkey: string) => void nwcUris.delete(pubkey),
+  locateNwcBackups: async () => [],
   findNwcBackup: async () => null,
 }));
 

@@ -411,6 +411,26 @@ function reusableCiphertext(
     : undefined;
 }
 
+/** An online backup that hasn't been read yet: finding one needs no signer. */
+export type NwcBackupLocation = { event: NwcBackupEventLike; dTag: string; createdAt: number };
+
+/** Our own backup first, then (unless `ownOnly`) other apps', newest first. */
+export async function locateNwcBackups(
+  pubkey: string,
+  options: { ownOnly?: boolean } = {},
+): Promise<NwcBackupLocation[]> {
+  const isOwn = (b: NwcBackupLocation) => b.dTag === WWZ_NWC_BACKUP_DTAG;
+  const live: NwcBackupLocation[] = selectLiveNwcBackupEvents(
+    await fetchOwnEvents(pubkey, {
+      kinds: [NWC_BACKUP_EVENT_KIND],
+      "#d": options.ownOnly ? [WWZ_NWC_BACKUP_DTAG] : COMPATIBLE_NWC_BACKUP_DTAGS,
+    }),
+  );
+  return live
+    .filter((b) => !options.ownOnly || isOwn(b))
+    .sort((a, b) => Number(isOwn(b)) - Number(isOwn(a))); // stable
+}
+
 export interface FoundNwcBackup {
   uri: string;
   walletName: string;
@@ -419,9 +439,9 @@ export interface FoundNwcBackup {
 }
 
 /**
- * The backup to restore by itself at sign-in: Words With Zaps' own, else
- * (unless `ownOnly`) the newest usable one from another app. Each read is a
- * signer request, so they go one at a time and stop at the first wallet.
+ * The backup to restore by itself at sign-in: the first usable one of
+ * `backups`. Each read is a signer request, so they go one at a time and stop
+ * at the first wallet.
  *
  * Throws SignerReadError as soon as the signer declines or doesn't answer:
  * someone who said no isn't asked about the next one. A backup that decrypts
@@ -429,21 +449,11 @@ export interface FoundNwcBackup {
  */
 export async function findNwcBackup(
   pubkey: string,
-  options: { ownOnly?: boolean; stillWanted?: () => boolean } = {},
+  backups: NwcBackupLocation[],
+  options: { stillWanted?: () => boolean } = {},
 ): Promise<FoundNwcBackup | null> {
-  const live = selectLiveNwcBackupEvents(
-    await fetchOwnEvents(pubkey, {
-      kinds: [NWC_BACKUP_EVENT_KIND],
-      "#d": options.ownOnly ? [WWZ_NWC_BACKUP_DTAG] : COMPATIBLE_NWC_BACKUP_DTAGS,
-    }),
-  ).sort(
-    // Stable, so the others stay newest first.
-    (a, b) => Number(b.dTag === WWZ_NWC_BACKUP_DTAG) - Number(a.dTag === WWZ_NWC_BACKUP_DTAG),
-  );
-
-  for (const { event, dTag } of live) {
+  for (const { event, dTag } of backups) {
     if (!event.content) continue;
-    if (options.ownOnly && dTag !== WWZ_NWC_BACKUP_DTAG) continue;
     if (options.stillWanted && !options.stillWanted()) return null;
 
     const method = detectNwcBackupEncryption(event);
@@ -696,6 +706,7 @@ export default {
   hasNwcBackupEncryptionSupport,
   backupNwcToNostr,
   listNwcBackups,
+  locateNwcBackups,
   findNwcBackup,
   checkOwnNwcBackupStatus,
   deleteNwcBackupFromNostr,

@@ -86,6 +86,7 @@ import {
   suspendWalletSession,
 } from "../../src/wallet/walletManager";
 import { loadNwcUri } from "../../src/wallet/nwc";
+import { WalletKind } from "../../src/types/wallet";
 import {
   connectWithNip07,
   disconnect,
@@ -327,11 +328,11 @@ describe("a session picked up after a reload", () => {
 describe("Spark", () => {
   const words =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-  async function publishSparkBackup() {
+  async function publishSparkBackup(createdAt = 1_700_000_000) {
     const event = finalizeEvent(
       {
         kind: 30078,
-        created_at: 1_700_000_000,
+        created_at: createdAt,
         tags: [["d", "spark-wallet-backup:abc123"], ["client", "wordswithzaps"], ["encryption", "nip44"]],
         content: nip44.v2.encrypt(words, selfKey()),
       },
@@ -381,4 +382,60 @@ describe("Spark", () => {
     expect(signer.decrypts).toBe(1);
     vi.unstubAllEnvs();
   }, 10_000);
+
+  it("restores whichever wallet was backed up last, with one request", async () => {
+    vi.stubEnv("VITE_BREEZ_SPARK_API_KEY", "k");
+    const own = uriFor("own");
+    await publishSparkBackup(1_700_000_000);
+    await publishBackup(OWN, own, 1_700_000_500);
+    expect(await restoreWalletForUser(pubkey)).toBe(true);
+    expect(connected.uri).toBe(own);
+    expect(importSpark).not.toHaveBeenCalled();
+    expect(signer.decrypts).toBe(1);
+    vi.unstubAllEnvs();
+  }, 30_000);
+
+  it("restores Spark when that backup is the newer one", async () => {
+    vi.stubEnv("VITE_BREEZ_SPARK_API_KEY", "k");
+    await publishBackup(OWN, uriFor("own"), 1_700_000_000);
+    await publishSparkBackup(1_700_000_500);
+    expect(await restoreWalletForUser(pubkey)).toBe(true);
+    expect(importSpark).toHaveBeenCalledTimes(1);
+    expect(connected.uri).toBeNull();
+    expect(signer.decrypts).toBe(1);
+    vi.unstubAllEnvs();
+  }, 30_000);
+
+  it("keeps the newer NWC wallet when it can't be reached, instead of opening Spark", async () => {
+    vi.stubEnv("VITE_BREEZ_SPARK_API_KEY", "k");
+    const own = uriFor("own");
+    await publishSparkBackup(1_700_000_000);
+    await publishBackup(OWN, own, 1_700_000_500);
+    connected.fails = true;
+    expect(await restoreWalletForUser(pubkey)).toBe(false);
+    expect(importSpark).not.toHaveBeenCalled();
+    expect(getWalletStoreState()).toMatchObject({
+      unreachable: true,
+      activeWallet: { kind: WalletKind.NWC },
+    });
+
+    connected.fails = false; // Try again
+    expect(await refreshBalance(true)).toBe(77);
+    expect(connected.uri).toBe(own);
+    expect(getWalletStoreState().unreachable).toBe(false);
+    vi.unstubAllEnvs();
+  }, 30_000);
+
+  it("shows a saved wallet that doesn't start as unreachable", async () => {
+    vi.stubEnv("VITE_BREEZ_SPARK_API_KEY", "k");
+    setWalletPreference(pubkey, "spark");
+    store.set(`spark_wallet_${pubkey}`, JSON.stringify({ version: 2, ciphertext: "x" }));
+    connectSpark.mockRejectedValueOnce(new Error("SDK connect timed out after 15s"));
+    expect(await restoreWalletForUser(pubkey)).toBe(false);
+    expect(getWalletStoreState()).toMatchObject({
+      unreachable: true,
+      activeWallet: { kind: WalletKind.SPARK },
+    });
+    vi.unstubAllEnvs();
+  }, 30_000);
 });

@@ -18,6 +18,8 @@ let _usdbBalanceRaw: string | null = null;
 let _usdbBalanceFormatted: string | null = null;
 let _stableBalanceActive = false;
 let _loading = false;
+/** The active wallet couldn't be reached and its balance is unknown. */
+let _unreachable = false;
 let _lastSync: number | null = null;
 
 // State listeners
@@ -137,6 +139,7 @@ export function getWalletStoreState() {
     usdbBalanceFormatted: _usdbBalanceFormatted,
     stableBalanceActive: _stableBalanceActive,
     loading: _loading,
+    unreachable: _unreachable,
     connected: _wallets.some((w) => w.active),
     lastSync: _lastSync,
   };
@@ -192,6 +195,7 @@ export function removeWallet(id: string): void {
   // Clear balance if we removed the active wallet
   if (wasActive) {
     _balance = null;
+    _unreachable = false;
     _usdbBalanceRaw = null;
     _usdbBalanceFormatted = null;
     _stableBalanceActive = false;
@@ -205,6 +209,7 @@ export function removeWallet(id: string): void {
  * Set the active wallet
  */
 export function setActiveWallet(id: string): void {
+  if (_wallets.find((w) => w.active)?.id !== id) _unreachable = false;
   _wallets = _wallets.map((w) => ({ ...w, active: w.id === id }));
   saveWallets(_wallets);
 
@@ -249,6 +254,7 @@ export function updateWalletData(id: string, data: Wallet["data"]): void {
  */
 export function setWalletBalance(balance: number | null): void {
   _balance = balance;
+  if (balance !== null) _unreachable = false;
 
   // Cache balance for active wallet
   if (balance !== null) {
@@ -287,6 +293,15 @@ export function setWalletUsdbBalance(
 export function setWalletStableBalanceActive(active: boolean): void {
   if (_stableBalanceActive === active) return;
   _stableBalanceActive = active;
+  notifyListeners();
+}
+
+/**
+ * Set whether the active wallet couldn't be reached
+ */
+export function setWalletUnreachable(unreachable: boolean): void {
+  if (_unreachable === unreachable) return;
+  _unreachable = unreachable;
   notifyListeners();
 }
 
@@ -338,6 +353,7 @@ export function getWallets(): Wallet[] {
  * Clear all wallets
  */
 export function clearAllWallets(): void {
+  _unreachable = false;
   _wallets = [];
   _balance = null;
   _usdbBalanceRaw = null;

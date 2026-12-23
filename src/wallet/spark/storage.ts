@@ -146,6 +146,15 @@ export function hasMnemonic(pubkey: string): boolean {
   return localStorage.getItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`) !== null;
 }
 
+/** The saved entry as stored (still encrypted), to put back if a change fails. */
+export function getStoredMnemonic(pubkey: string): string | null {
+  return localStorage.getItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`);
+}
+
+export function setStoredMnemonic(pubkey: string, stored: string): void {
+  localStorage.setItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`, stored);
+}
+
 /**
  * Deletes a mnemonic from local storage for a given public key.
  * @param pubkey The user's Nostr public key (hex string).
