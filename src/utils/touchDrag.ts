@@ -103,7 +103,7 @@ function findDropTarget(x: number, y: number): HTMLElement | null {
   const target = el.closest<HTMLElement>(DROP_SELECTOR);
   if (target || !el.closest(".board")) return target;
   // On the board but between squares (or on its border): use the nearest one.
-  for (const r of [2, 4, 7, 10, 14]) {
+  for (const r of [2, 4, 7, 10, 14, 20, 28]) {
     for (const [dx, dy] of NEARBY) {
       const near = document
         .elementFromPoint(x + dx * r, y + dy * r)

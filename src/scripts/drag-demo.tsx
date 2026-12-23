@@ -105,7 +105,7 @@ export default function DragDemo() {
 
   return (
     <div style={{ padding: 8, maxWidth: 600, margin: "0 auto" }}>
-      <ZoomableBoard gameId="drag-demo">
+      <ZoomableBoard gameId="drag-demo" placing={pending.length > 0}>
         <Board
           board={BOARD}
           bonusWordCoords={BONUS}
