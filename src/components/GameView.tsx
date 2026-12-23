@@ -21,6 +21,7 @@ import {
 } from "../nostr/share";
 import { getNoteActions, recordZap } from "../stores/noteActionsStore";
 import { uploadSnapshot, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
+import { otherPlayer } from "../utils/otherPlayer";
 import {
   bonusKind,
   bonusKindsOnBoard,
@@ -144,7 +145,7 @@ const DEV_ZAP_EXCHANGE: GameZapExchange = {
 const BINGO_CELEBRATION_MS = 2200;
 export function GameView({
   gameId,
-  opponentPubkey,
+  opponentPubkey: openedOpponentPubkey,
   practiceDifficulty,
   onStartPractice,
   threadRequest,
@@ -194,6 +195,12 @@ export function GameView({
   const repairRack = nostrGame.repairRack;
   const repairBonusWords = nostrGame.repairBonusWords;
   const activePracticeDifficulty = practiceGame.difficulty;
+  const user = getCurrentUser();
+  const myPubkey = user?.pubkey || "";
+  // The game itself knows its players, so it wins over how it was opened.
+  const opponentPubkey =
+    otherPlayer([gameState?.meta.playerOne, gameState?.meta.playerTwo], myPubkey) ||
+    openedOpponentPubkey;
 
   const [pendingPlacements, setPendingPlacements] = useState<TilePlacement[]>(
     [],
@@ -340,8 +347,6 @@ export function GameView({
     }
   }, [isPractice, opponentPubkey]);
 
-  const user = getCurrentUser();
-  const myPubkey = user?.pubkey || "";
   const isCreator = gameState?.meta.playerOne === myPubkey;
   const { zapUser, state: walletState, bitcoinConnectConnected } = useWallet();
   const isWalletConnected = walletState.connected || bitcoinConnectConnected;

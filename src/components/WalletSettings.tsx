@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useWallet } from "../hooks/useWallet";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import AmountInput from "./AmountInput";
 import UserAvatar from "./UserAvatar";
 import ProfileOverlay from "./ProfileOverlay";
 import { WalletKind, type Transaction } from "../types/wallet";
@@ -350,6 +351,10 @@ function FundsView({
     !parsedSend.hasEmbeddedAmount;
   const needsAmount =
     isLightningAddress || isSparkAddress || isAmountlessSparkInvoice;
+  // What the typed amount is in. An open-amount USDB invoice is paid in USDB.
+  const amountIsUsdb =
+    (isSparkAddress && sendAsset === "usdb") ||
+    (isAmountlessSparkInvoice && Boolean(parsedSend?.isUsdb));
 
   const handleCreateInvoice = async () => {
     const amount = parseInt(receiveAmount, 10);
@@ -438,10 +443,6 @@ function FundsView({
       return;
     }
 
-    const effectiveSendUsdb =
-      (isSparkAddress && sendAsset === "usdb") ||
-      (isAmountlessSparkInvoice && Boolean(parsedSend?.isUsdb));
-
     if (isLightningAddress) {
       const amount = parseInt(sendAmount, 10);
       if (isNaN(amount) || amount <= 0) {
@@ -449,7 +450,7 @@ function FundsView({
         return;
       }
     } else if (isSparkAddress || isAmountlessSparkInvoice) {
-      if (effectiveSendUsdb) {
+      if (amountIsUsdb) {
         try {
           parseTokenAmount(sendAmount.trim(), USDB_DECIMALS);
         } catch (err) {
@@ -476,7 +477,7 @@ function FundsView({
       const metadata = isLightningAddress
         ? { amount: parseInt(sendAmount, 10) }
         : isSparkAddress || isAmountlessSparkInvoice
-          ? effectiveSendUsdb
+          ? amountIsUsdb
             ? { usdbAmount: sendAmount.trim() }
             : { amount: parseInt(sendAmount, 10) }
           : undefined;
@@ -714,16 +715,13 @@ function FundsView({
                   {/* Custom amount input */}
                   {selectedPreset === "custom" && (
                     <div className="receive-custom-input">
-                      <input
-                        type="number"
+                      <AmountInput
                         className="wallet-input"
                         placeholder="Enter amount in sats"
+                        aria-label="Amount in sats"
                         value={receiveAmount}
-                        onChange={(e) =>
-                          setReceiveAmount(e.target.value.slice(0, 6))
-                        }
+                        onValueChange={setReceiveAmount}
                         disabled={loading}
-                        min="1"
                         maxLength={6}
                         autoFocus
                       />
@@ -836,17 +834,15 @@ function FundsView({
 
                   {selectedUsdbPreset === "custom" && (
                     <div className="receive-custom-input">
-                      <input
-                        type="number"
-                        step="0.01"
+                      <AmountInput
+                        decimal
                         className="wallet-input"
                         placeholder="Enter amount in USDB (e.g. 2.50)"
+                        aria-label="Amount in USDB"
                         value={receiveUsdbAmount}
-                        onChange={(e) =>
-                          setReceiveUsdbAmount(e.target.value.slice(0, 12))
-                        }
+                        onValueChange={setReceiveUsdbAmount}
                         disabled={loading}
-                        min="0.01"
+                        maxLength={12}
                         autoFocus
                       />
                     </div>
@@ -987,23 +983,22 @@ function FundsView({
           {needsAmount && (
             <div className="wallet-section">
               <label className="wallet-input-label">
-                {isSparkAddress && sendAsset === "usdb"
+                {amountIsUsdb
                   ? "Amount (USDB)"
                   : "Amount (sats)"}
               </label>
-              <input
-                type="number"
-                step={isSparkAddress && sendAsset === "usdb" ? "0.01" : "1"}
+              <AmountInput
+                decimal={amountIsUsdb}
                 className="wallet-input"
                 placeholder={
-                  isSparkAddress && sendAsset === "usdb"
+                  amountIsUsdb
                     ? "Enter amount in USDB (e.g. 5.00)"
                     : "Enter amount in sats"
                 }
                 value={sendAmount}
-                onChange={(e) => setSendAmount(e.target.value.slice(0, 12))}
+                onValueChange={setSendAmount}
+                maxLength={12}
                 disabled={loading}
-                min={isSparkAddress && sendAsset === "usdb" ? "0.01" : "1"}
               />
             </div>
           )}

@@ -1,6 +1,7 @@
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { isDeletionMarker } from "./deletedEvents";
 import type { GameState, PlayerRack } from "../types/game";
+import { otherPlayer } from "../utils/otherPlayer";
 import { RACK_SIZE, TILE_DISTRIBUTION } from "../engine/constants";
 import {
   GAME_KIND,
@@ -179,6 +180,12 @@ export class NostrSync {
     return `${GAME_D_TAG_PREFIX}${this.gameId}`;
   }
 
+  /** Who one of your own game events was encrypted for: the other player it names. */
+  private opponentOf(event: NDKEvent, myPubkey: string): string {
+    const players = event.tags.filter((t) => t[0] === "p").map((t) => t[1]);
+    return otherPlayer(players, myPubkey) || this.opponentPubkey;
+  }
+
   /**
    * Get the d-tag for player rack events
    */
@@ -234,7 +241,9 @@ export class NostrSync {
         const senderPubkey = event.pubkey;
         // Determine the other party for decryption
         const decryptKey =
-          senderPubkey === user.pubkey ? this.opponentPubkey : senderPubkey;
+          senderPubkey === user.pubkey
+            ? this.opponentOf(event, user.pubkey)
+            : senderPubkey;
 
         const state = await decryptGameState<GameState>(
           decryptKey,
@@ -277,14 +286,24 @@ export class NostrSync {
       throw new Error("Must be logged in to publish game state");
     }
 
+    // Only ever the other player in this game. Anyone else would get a readable
+    // copy (with the tile bag), and the real opponent couldn't read the move.
+    const opponentPubkey = otherPlayer(
+      [state.meta.playerOne, state.meta.playerTwo],
+      user.pubkey,
+    );
+    if (!opponentPubkey) {
+      throw new Error("You're not a player in this game");
+    }
+
     // Encrypt while the relay lists load; neither depends on the other.
-    const encrypting = encryptGameState(this.opponentPubkey, state);
+    const encrypting = encryptGameState(opponentPubkey, state);
 
     // Fetch both opponent's NIP-65 relays (especially READ/inbox relays!) and our own
     let additionalRelays: string[] = [];
     try {
       const [opponentRelays, ownRelays] = await Promise.all([
-        fetchUserRelays(this.opponentPubkey).catch(() => ({
+        fetchUserRelays(opponentPubkey).catch(() => ({
           read: [],
           write: [],
           all: [],
@@ -475,7 +494,9 @@ export class NostrSync {
       try {
         const senderPubkey = event.pubkey;
         const decryptKey =
-          senderPubkey === user.pubkey ? this.opponentPubkey : senderPubkey;
+          senderPubkey === user.pubkey
+            ? this.opponentOf(event, user.pubkey)
+            : senderPubkey;
 
         const state = await decryptGameState<GameState>(
           decryptKey,

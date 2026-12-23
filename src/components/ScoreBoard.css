@@ -262,7 +262,6 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
-/* Desktop: say where it goes. The mobile row keeps the bare arrow. */
 .thread-btn {
     position: relative;
     background: rgba(104, 211, 145, 0.15);

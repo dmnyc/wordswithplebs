@@ -20,6 +20,7 @@ import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import {
+  getUserGamesSnapshot,
   startUserGamesSync,
   stopUserGamesSync,
 } from "./stores/userGamesStore";
@@ -34,6 +35,7 @@ import {
 } from "./practice/practiceStore";
 import { clearGamestrCache } from "./nostr/gamestr";
 import { getZapAnimationEnabled } from "./settings/appSettings";
+import { otherPlayer } from "./utils/otherPlayer";
 import "./index.css";
 
 /** Longest the lobby says "Looking for your wallet" before offering setup. */
@@ -90,6 +92,11 @@ function App() {
   const [prefillHintPubkey, setPrefillHintPubkey] = useState<string | null>(
     null,
   );
+  // The thread post to open once a game's players have been looked up.
+  const linkThreadRequestRef = useRef<{
+    gameId: string;
+    threadRequest?: ThreadRequest;
+  } | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
   const [pendingEnrichment, setPendingEnrichment] = useState<{
     players: string[];
@@ -499,7 +506,14 @@ function App() {
         }
 
         if (!canceled) {
-          setGameSession({ gameId: prefillGameId, opponentPubkey: opponent });
+          const pending = linkThreadRequestRef.current;
+          linkThreadRequestRef.current = null;
+          setGameSession({
+            gameId: prefillGameId,
+            opponentPubkey: opponent,
+            threadRequest:
+              pending?.gameId === prefillGameId ? pending.threadRequest : undefined,
+          });
           setScreen("game");
         }
       } catch (err) {
@@ -572,19 +586,40 @@ function App() {
     setScreen("lobby");
   };
 
-  const handleGameStart: OpenGameHandler = (gameId, opponentPubkey, options) => {
+  // Opening a game with a person: Practice waits in the lobby.
+  const leavePractice = () => {
     const current = getCurrentUser();
-    if (current?.pubkey) {
-      markPracticeInGame(current.pubkey, false);
-    }
-    setGameSession({
-      gameId,
-      opponentPubkey,
-      mode: "people",
-      threadRequest:
-        options?.threadPostId !== undefined ? { postId: options.threadPostId } : undefined,
-    });
+    if (current?.pubkey) markPracticeInGame(current.pubkey, false);
+  };
+
+  const handleGameStart = (gameId: string, opponentPubkey: string) => {
+    leavePractice();
+    setGameSession({ gameId, opponentPubkey, mode: "people" });
     setScreen("game");
+  };
+
+  const handleOpenGame: OpenGameHandler = (gameId, options) => {
+    leavePractice();
+    const threadRequest =
+      options?.threadPostId !== undefined ? { postId: options.threadPostId } : undefined;
+    const game = getUserGamesSnapshot().games.find((g) => g.gameId === gameId);
+    const opponentPubkey =
+      (gameSession?.gameId === gameId ? gameSession.opponentPubkey : undefined) ||
+      (game &&
+        (otherPlayer([game.playerOne, game.playerTwo], user?.pubkey) ||
+          otherPlayer(game.players, user?.pubkey)));
+    if (opponentPubkey) {
+      setGameSession({ gameId, opponentPubkey, mode: "people", threadRequest });
+      setScreen("game");
+      return;
+    }
+    // Not in your games list yet: look its players up, like a game link.
+    linkThreadRequestRef.current = { gameId, threadRequest };
+    setGameSession(null);
+    setPrefillError(null);
+    setPrefillHintPubkey(null);
+    setPrefillGameId(gameId);
+    setScreen("lobby");
   };
 
   const handleResumePractice = useCallback((session: PracticeSessionData) => {
@@ -705,7 +740,7 @@ function App() {
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
-            onOpenGame={handleGameStart}
+            onOpenGame={handleOpenGame}
           />
           <Lobby
             onGameStart={handleGameStart}
@@ -745,7 +780,7 @@ function App() {
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
-            onOpenGame={handleGameStart}
+            onOpenGame={handleOpenGame}
           />
           <GameView
             key={gameSession.gameId}

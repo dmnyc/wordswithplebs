@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { summarizeGameZaps } from "../../src/nostr/gameZapTotals";
+import {
+  listGameZaps,
+  summarizeGameZaps,
+  zapLineComment,
+  zapsOutsidePosts,
+} from "../../src/nostr/gameZapTotals";
 import type { LocalZapMeta } from "../../src/wallet/zapHistory";
 
 const A = "a".repeat(64);
@@ -83,5 +88,84 @@ describe("summarizeGameZaps", () => {
 
   it("is empty when nobody zapped", () => {
     expect(summarizeGameZaps([], [A, B])).toEqual({ sats: 0, count: 0, bySender: {} });
+  });
+});
+
+describe("zaps in the game thread", () => {
+  const withRequest = (id: string, req: Record<string, unknown>, tags: string[][] = []) => ({
+    id,
+    created_at: 999,
+    tags: [
+      ["p", B],
+      ["bolt11", `lnbc1u1${id}`],
+      ["description", JSON.stringify({ pubkey: A, tags, ...req })],
+    ],
+  });
+
+  it("lists zaps oldest first with message, time and post", () => {
+    const zaps = listGameZaps(
+      [
+        withRequest("late", { created_at: 20, content: " Nice! " }, [["e", "post1"]]),
+        withRequest("early", { created_at: 10 }),
+        withRequest("undated", {}),
+      ],
+      [A, B],
+    );
+    expect(zaps.map((z) => z.id)).toEqual(["early", "late", "undated"]);
+    expect(zaps[1]).toMatchObject({
+      sender: A,
+      recipient: B,
+      sats: 100,
+      comment: "Nice!",
+      createdAt: 20,
+      noteIds: ["post1"],
+    });
+    expect(zaps[2].createdAt).toBe(999);
+  });
+
+  it("gives a line only to zaps that aren't on a post shown in the thread", () => {
+    const zaps = listGameZaps(
+      [
+        withRequest("onpost", { created_at: 1 }, [["e", "post1"]]),
+        withRequest("elsewhere", { created_at: 2 }, [["e", "gone"]]),
+        withRequest("profile", { created_at: 3 }),
+      ],
+      [A, B],
+    );
+    expect(zapsOutsidePosts(zaps, new Set(["post1"])).map((z) => z.id)).toEqual([
+      "elsewhere",
+      "profile",
+    ]);
+  });
+
+  it("doesn't repeat my own receipt-less zaps that are on a post", () => {
+    const rec = (n: number, extra: Partial<LocalZapMeta>): LocalZapMeta => ({
+      type: "outgoing",
+      pubkey: B,
+      gameId: "g1",
+      amountSats: 100 * n,
+      timestamp: n,
+      invoice: `lnbc${n}u1local${n}`,
+      ...extra,
+    });
+    const zaps = listGameZaps([], [A, B], {
+      me: A,
+      gameId: "g1",
+      records: [
+        rec(1, { noteId: "post1" }), // on a post
+        rec(2, { noteId: null }), // not on one
+        rec(3, {}), // older record that matches a post I zapped
+        rec(9, {}), // older record that doesn't
+      ],
+    });
+    const lines = zapsOutsidePosts(zaps, new Set(["post1", "post2"]), { post2: 300, other: 900 });
+    expect(lines.map((z) => z.sats)).toEqual([200, 900]);
+  });
+
+  it("drops the game link from a zap's message", () => {
+    expect(zapLineComment("QUIZ for 48 points\n\nhttps://www.wordswithzaps.top/?gameId=x&p=y")).toBe(
+      "QUIZ for 48 points",
+    );
+    expect(zapLineComment(undefined)).toBe("");
   });
 });

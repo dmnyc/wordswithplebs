@@ -6,6 +6,7 @@
  */
 
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
+import { fetchLnurl } from "./lnurlFetch";
 import {
   applyLocalZapMetadata,
   recordOutgoingZap,
@@ -96,10 +97,10 @@ import {
 import {
   getCurrentUser,
   ensureNDK,
-  fetchUserProfile,
   createEvent,
   getNDK,
 } from "../nostr/client";
+import { fetchProfile } from "../nostr/profiles";
 import { DEFAULT_RELAYS } from "../types/nostr";
 
 // Environment variable for Breez API key
@@ -860,30 +861,10 @@ export async function setStableBalance(enabled: boolean): Promise<boolean> {
   }
 }
 
-const ZAP_FETCH_TIMEOUT = 20000; // 20s timeout for LNURL fetches (longer for mobile networks)
-
-async function fetchWithTimeout(
-  input: string | URL,
-  timeoutMs: number = ZAP_FETCH_TIMEOUT,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const url = input.toString();
-
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    return response;
-  } catch (err) {
-    clearTimeout(timer);
-    if (err instanceof Error) {
-      if (err.name === "AbortError") {
-        throw new Error(`Request timed out after ${timeoutMs}ms: ${url}`);
-      }
-      throw new Error(`Failed to fetch ${url}: ${err.message}`);
-    }
-    throw err;
-  }
+interface LnurlPayInfo {
+  callback: string;
+  allowsNostr?: boolean;
+  nostrPubkey?: string;
 }
 
 /**
@@ -893,9 +874,9 @@ export async function zapUser(params: ZapParams): Promise<string> {
   const { recipientPubkey, amountSats, moveDescription } = params;
 
   // Fetch recipient's Lightning address
-  const recipientUser = await fetchUserProfile(recipientPubkey);
-  const lud16 = recipientUser.profile?.lud16;
-  const lud06 = recipientUser.profile?.lud06;
+  const recipient = await fetchProfile(recipientPubkey, { fresh: true });
+  const lud16 = recipient?.lud16;
+  const lud06 = recipient?.lud06;
 
   if (!lud16 && !lud06) {
     throw new Error("Recipient has no Lightning address configured");
@@ -911,8 +892,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
   }
 
   // Fetch LNURL pay info
-  const lnurlResponse = await fetchWithTimeout(lnurlPayUrl);
-  const lnurlData = await lnurlResponse.json();
+  const lnurlData = await fetchLnurl<LnurlPayInfo>(lnurlPayUrl);
 
   let invoice: string;
 
@@ -948,11 +928,12 @@ export async function zapUser(params: ZapParams): Promise<string> {
       JSON.stringify(zapRequest.rawEvent()),
     );
 
-    const invoiceResponse = await fetchWithTimeout(callbackUrl);
-    const invoiceData = await invoiceResponse.json();
+    const invoiceData = await fetchLnurl<{ pr?: string }>(callbackUrl);
 
     if (!invoiceData.pr) {
-      throw new Error("Failed to get invoice from LNURL");
+      throw new Error(
+        "The recipient's wallet service didn't return an invoice. No sats were sent.",
+      );
     }
 
     invoice = invoiceData.pr;
@@ -962,11 +943,12 @@ export async function zapUser(params: ZapParams): Promise<string> {
     callbackUrl.searchParams.set("amount", (amountSats * 1000).toString());
     callbackUrl.searchParams.set("comment", moveDescription);
 
-    const invoiceResponse = await fetchWithTimeout(callbackUrl);
-    const invoiceData = await invoiceResponse.json();
+    const invoiceData = await fetchLnurl<{ pr?: string }>(callbackUrl);
 
     if (!invoiceData.pr) {
-      throw new Error("Failed to get invoice");
+      throw new Error(
+        "The recipient's wallet service didn't return an invoice. No sats were sent.",
+      );
     }
 
     invoice = invoiceData.pr;
@@ -988,6 +970,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
       pubkey: recipientPubkey,
       comment: moveDescription || undefined,
       gameId: params.gameId || undefined,
+      noteId: params.eventId ?? null,
       amountSats,
       timestamp: Math.floor(Date.now() / 1000),
       invoice,

@@ -357,6 +357,54 @@
     overflow-wrap: anywhere;
 }
 
+/* A zap between the players that isn't on a post: a slim line, not a card. */
+.thread-zap-line {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 2px 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.thread-zap-line-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 1px 8px 0;
+    color: #ffcc00;
+}
+
+.thread-zap-line-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.thread-zap-line-body button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.thread-zap-line-body button:hover {
+    text-decoration: underline;
+}
+
+.thread-zap-line-body strong {
+    color: #ffcc00;
+    white-space: nowrap;
+}
+
+.thread-zap-line-comment {
+    margin: 0;
+    color: #cfcfcf;
+}
+
 /* Post action bar: reply, repost/quote, react, zap */
 .thread-post-actions {
     display: flex;
