@@ -34,6 +34,7 @@ import {
   type GameZap,
 } from "../nostr/gameZapTotals";
 import { QUICK_REACTIONS, publishReaction } from "../nostr/reactions";
+import { judgeNotes, loadSpamModel, spamModelReady } from "../nostr/spam";
 import {
   applyOptimisticReaction,
   applyOptimisticRepost,
@@ -52,6 +53,7 @@ import {
   subscribeToNoteActions,
   syncZap,
 } from "../stores/noteActionsStore";
+import { withoutMuted } from "../utils/threadModeration";
 import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
 import { getDefaultNostrClient, subscribeAppSettings } from "../settings/appSettings";
@@ -114,11 +116,16 @@ export function GameThreadModal({
   focusPostId,
 }: GameThreadModalProps) {
   const nostrClientId = useSyncExternalStore(subscribeAppSettings, getDefaultNostrClient);
-  const { follows } = useSyncExternalStore(subscribeToModeration, getModeration);
+  const { follows, mute } = useSyncExternalStore(subscribeToModeration, getModeration);
   const noteActions = useSyncExternalStore(subscribeToNoteActions, () =>
     getNoteActions(myPubkey),
   );
-  const [posts, setPosts] = useState<ThreadPostView[]>([]);
+  const [allPosts, setPosts] = useState<ThreadPostView[]>([]);
+  const [spamModel, setSpamModel] = useState<"unloaded" | "ready" | "unavailable">(() =>
+    spamModelReady() ? "ready" : "unloaded",
+  );
+  // Follows whether the opened post is in there until you open or close it.
+  const [spamToggled, setSpamToggled] = useState<boolean | null>(null);
   const [gameZaps, setGameZaps] = useState<GameZap[]>([]);
   const [engagement, setEngagement] = useState<Record<string, NoteEngagement>>({});
   const [loading, setLoading] = useState(false);
@@ -141,6 +148,50 @@ export function GameThreadModal({
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const engagementSeqRef = useRef(0);
+
+  // Muted posts are gone. Strangers' posts that nspam takes for spam move to a
+  // collapsed group. You, the players and people you follow are never judged.
+  const playerOne = gameContext?.playerOne;
+  const playerTwo = gameContext?.playerTwo;
+  const { unmutedPosts, strangerPosts } = useMemo(() => {
+    const players = new Set(
+      [playerOne, playerTwo, opponentPubkey].filter((pk): pk is string => !!pk),
+    );
+    const unmuted = withoutMuted(allPosts, mute, myPubkey, players);
+    return {
+      unmutedPosts: unmuted,
+      strangerPosts: unmuted.filter(
+        (p) => p.pubkey !== myPubkey && !players.has(p.pubkey) && !follows?.has(p.pubkey),
+      ),
+    };
+  }, [allPosts, mute, myPubkey, playerOne, playerTwo, opponentPubkey, follows]);
+  const needsSpamModel = open && spamModel === "unloaded" && strangerPosts.length > 0;
+  useEffect(() => {
+    if (!needsSpamModel) return;
+    let live = true;
+    loadSpamModel().then((ok) => {
+      if (live) setSpamModel(ok ? "ready" : "unavailable");
+    });
+    return () => {
+      live = false;
+    };
+  }, [needsSpamModel]);
+  const { posts, spamPosts } = useMemo(() => {
+    const spamIds =
+      spamModel === "ready"
+        ? judgeNotes(strangerPosts.map((p) => ({ ...p, kind: 1 })))
+        : new Set<string>();
+    return {
+      posts: unmutedPosts.filter((p) => !spamIds.has(p.id)),
+      spamPosts: unmutedPosts.filter((p) => spamIds.has(p.id)),
+    };
+  }, [unmutedPosts, strangerPosts, spamModel]);
+  // Links from strangers aren't live until they've been checked.
+  const uncheckedIds = useMemo(
+    () => new Set(spamModel === "unloaded" ? strangerPosts.map((p) => p.id) : []),
+    [spamModel, strangerPosts],
+  );
+  const showSpam = spamToggled ?? spamPosts.some((p) => p.id === focusPostId);
 
   // Everyone in the thread, newest poster first, as the first @mention picks.
   const mentionCandidates = useMemo(() => {
@@ -236,13 +287,14 @@ export function GameThreadModal({
       setOpenTray(null);
       setCustomEmojiFor(null);
       setActionError(null);
+      setSpamToggled(null);
     }
   }, [open, load]);
 
   // Posts and the zaps that aren't on one, in the order they happened.
   const zapLines = useMemo(
-    () => zapsOutsidePosts(gameZaps, new Set(posts.map((p) => p.id)), noteActions.zaps),
-    [gameZaps, posts, noteActions.zaps],
+    () => zapsOutsidePosts(gameZaps, new Set(unmutedPosts.map((p) => p.id)), noteActions.zaps),
+    [gameZaps, unmutedPosts, noteActions.zaps],
   );
   const timeline = useMemo(() => {
     const items: ({ zap: GameZap } | { post: ThreadPostView })[] = [];
@@ -257,13 +309,13 @@ export function GameThreadModal({
     return items;
   }, [posts, zapLines]);
   // Until the posts are in, there's no telling which zaps belong to one.
-  const showList = posts.length > 0 || !loading;
+  const showList = unmutedPosts.length > 0 || !loading;
 
   // Fetch names and avatars for everyone in the thread, including mentions and zappers.
   useEffect(() => {
     const wanted = new Set<string>();
     for (const zap of zapLines) wanted.add(zap.sender).add(zap.recipient);
-    for (const post of posts) {
+    for (const post of unmutedPosts) {
       wanted.add(post.pubkey);
       for (const seg of splitNoteContent(post.content)) {
         if (seg.type === "mention") wanted.add(seg.pubkey);
@@ -286,7 +338,7 @@ export function GameThreadModal({
         })
         .catch(() => {});
     }
-  }, [posts, engagement, zapLines]);
+  }, [unmutedPosts, engagement, zapLines]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -567,6 +619,373 @@ export function GameThreadModal({
           ? "Public reply in the thread…"
           : "Start the public game thread…";
 
+  // Likely spam is only for reading: no live links, media or actions.
+  const renderPost = (post: ThreadPostView, isSpam = false) => {
+    const mine = post.pubkey === myPubkey;
+    const plainLinks = isSpam || uncheckedIds.has(post.id);
+    const stats = engagement[post.id];
+    const localReaction = noteActions.reactions[post.id];
+    const localZapSats = noteActions.zaps[post.id] ?? 0;
+    const localReposted = Boolean(noteActions.reposts[post.id]);
+
+    const reactions = stats?.reactions ?? [];
+    const myReaction =
+      localReaction || reactions.find((r) => r.mine)?.emoji;
+    const displayReactions =
+      localReaction && !reactions.some((r) => r.emoji === localReaction)
+        ? [
+            ...reactions,
+            {
+              emoji: localReaction,
+              count: 1,
+              mine: true,
+              pubkeys: [myPubkey.toLowerCase()],
+            },
+          ]
+        : reactions;
+
+    const zapTotalSats = Math.max(stats?.zapTotalSats ?? 0, localZapSats);
+    const zapCount = stats?.zapCount ?? (localZapSats > 0 ? 1 : 0);
+    const zappedByMe = Boolean((stats?.myZapSats ?? 0) > 0 || localZapSats > 0);
+    const repostCount = Math.max(
+      stats?.repostCount ?? 0,
+      localReposted ? 1 : 0,
+    );
+    const repostedByMe = Boolean(stats?.repostedByMe || localReposted);
+    const zapsExpanded = expandedZaps.has(post.id);
+    const activeTray = openTray?.postId === post.id ? openTray.kind : null;
+    const replyingHere =
+      composeTarget?.kind === "reply" && composeTarget.post.id === post.id;
+    const quotingHere =
+      composeTarget?.kind === "quote" && composeTarget.post.id === post.id;
+    const hasEngagementRow =
+      displayReactions.length > 0 || zapTotalSats > 0;
+
+    return (
+      <li
+        key={post.id}
+        data-post-id={post.id}
+        className={`thread-post${mine ? " mine" : ""}${highlightId === post.id ? " focused" : ""}`}
+      >
+        <button
+          type="button"
+          className="thread-avatar-btn"
+          aria-label={`View ${nameFor(post.pubkey)}'s profile`}
+          title="View profile"
+          onClick={() => setProfileFor(post.pubkey)}
+        >
+          <UserAvatar src={profiles[post.pubkey]?.picture} className="thread-avatar" />
+        </button>
+        <div className="thread-post-body">
+          <div className="thread-post-meta">
+            <button
+              type="button"
+              className="thread-author"
+              onClick={() => setProfileFor(post.pubkey)}
+            >
+              {nameFor(post.pubkey)}
+            </button>
+            <span className="thread-when">
+              {post.pending ? "Posted" : formatWhen(post.created_at)}
+            </span>
+          </div>
+          <div className="thread-content">
+            {trimAroundBlocks(
+              splitNoteContent(post.content),
+              (url) => !plainLinks && isBlockLink(url),
+            ).map((seg, i) =>
+              seg.type === "text" ? (
+                <span key={i}>{seg.text}</span>
+              ) : seg.type === "link" ? (
+                <NoteLink
+                  key={i}
+                  url={seg.url}
+                  linkify={!plainLinks}
+                showMedia={!plainLinks}
+                blur={post.pubkey !== myPubkey && !follows?.has(post.pubkey)}
+                  currentGameId={gameContext?.gameId}
+                  currentGameScore={currentGameScore}
+                  resolveName={(pk) => profiles[pk]?.displayName || profiles[pk]?.name || undefined}
+                />
+              ) : (
+                <button
+                  key={i}
+                  type="button"
+                  className="thread-mention"
+                  onClick={() => setProfileFor(seg.pubkey)}
+                >
+                  @{seg.pubkey === myPubkey ? "you" : nameFor(seg.pubkey)}
+                </button>
+              ),
+            )}
+          </div>
+
+          {hasEngagementRow && !isSpam && (
+            <div className="thread-engagement">
+              {zapTotalSats > 0 && (
+                <button
+                  type="button"
+                  className={`thread-engagement-pill zap${zapsExpanded ? " active" : ""}`}
+                  aria-expanded={zapsExpanded}
+                  title={
+                    stats?.zaps.length
+                      ? "Show received zaps"
+                      : `${zapTotalSats.toLocaleString()} sats zapped`
+                  }
+                  onClick={() => {
+                    if (stats?.zaps.length) toggleZapsExpanded(post.id);
+                  }}
+                >
+                  <TbBoltFilled aria-hidden />
+                  <span>
+                    {zapTotalSats.toLocaleString()} sat
+                    {zapTotalSats === 1 ? "" : "s"}
+                    {zapCount > 1 ? ` · ${zapCount}` : ""}
+                  </span>
+                </button>
+              )}
+              {displayReactions.map((r) => (
+                <button
+                  key={r.emoji}
+                  type="button"
+                  className={`thread-engagement-pill reaction${r.mine ? " mine" : ""}`}
+                  disabled={post.pending || r.mine}
+                  title={
+                    r.mine
+                      ? `You reacted ${r.emoji}`
+                      : `React with ${r.emoji}`
+                  }
+                  onClick={() => handleReact(post, r.emoji)}
+                >
+                  <span className="thread-engagement-emoji">{r.emoji}</span>
+                  <span>{r.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {zapsExpanded && stats && stats.zaps.length > 0 && (
+            <ul className="thread-zaps-list" aria-label="Received zaps">
+              {stats.zaps.map((z) => (
+                <li key={z.id} className="thread-zap-row">
+                  <button
+                    type="button"
+                    className="thread-zap-sender"
+                    onClick={() => z.senderPubkey && setProfileFor(z.senderPubkey)}
+                    disabled={!z.senderPubkey}
+                  >
+                    <UserAvatar
+                      src={profiles[z.senderPubkey]?.picture}
+                      className="thread-zap-avatar"
+                    />
+                    <span className="thread-zap-name">
+                      {z.senderPubkey ? nameFor(z.senderPubkey) : "Someone"}
+                    </span>
+                  </button>
+                  <span className="thread-zap-amount">
+                    ⚡ {z.amountSats.toLocaleString()}
+                  </span>
+                  {z.comment && (
+                    <span className="thread-zap-comment">
+                      {z.comment.replace(/\s+/g, " ").trim()}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!isSpam && !post.pending && (
+            <div className="thread-post-actions">
+              <button
+                type="button"
+                className={`thread-action${replyingHere ? " active" : ""}`}
+                aria-pressed={replyingHere}
+                aria-label={`Reply to ${nameFor(post.pubkey)}`}
+                title="Reply"
+                onClick={() => {
+                  setOpenTray(null);
+                  setComposeTarget(
+                    replyingHere ? null : { kind: "reply", post },
+                  );
+                }}
+              >
+                {replyingHere ? <TbMessageCircleFilled /> : <TbMessageCircle />}
+              </button>
+
+              <button
+                type="button"
+                className={`thread-action${repostedByMe ? " lit" : ""}${activeTray === "repost" || quotingHere ? " active" : ""}`}
+                aria-expanded={activeTray === "repost"}
+                aria-label={
+                  repostedByMe
+                    ? "Reposted or quote post"
+                    : "Repost or quote post"
+                }
+                title="Repost / Quote post"
+                onClick={() => toggleTray(post.id, "repost")}
+              >
+                <TbRepeat />
+                {repostCount > 0 && (
+                  <span className="thread-action-count">
+                    {repostCount.toLocaleString()}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`thread-action${myReaction ? " lit" : ""}${activeTray === "react" ? " active" : ""}`}
+                aria-expanded={activeTray === "react"}
+                aria-label={
+                  myReaction
+                    ? `You reacted ${myReaction}. React again`
+                    : "React"
+                }
+                title={myReaction ? `You reacted ${myReaction}` : "React"}
+                onClick={() => toggleTray(post.id, "react")}
+              >
+                {myReaction ? <TbHeartFilled /> : <TbHeart />}
+                {myReaction && myReaction !== "❤️" && myReaction !== "+" && (
+                  <span className="thread-action-emoji">{myReaction}</span>
+                )}
+              </button>
+
+              {!mine && (
+                <button
+                  type="button"
+                  className={`thread-action${zappedByMe ? " lit" : ""}${activeTray === "zap" ? " active" : ""}`}
+                  aria-expanded={activeTray === "zap"}
+                  aria-label={
+                    zappedByMe
+                      ? `You zapped this post. Zap ${nameFor(post.pubkey)} again`
+                      : `Zap ${nameFor(post.pubkey)}`
+                  }
+                  title={
+                    zappedByMe
+                      ? `Zap ${nameFor(post.pubkey)} again`
+                      : `Zap ${nameFor(post.pubkey)}`
+                  }
+                  onClick={() => toggleTray(post.id, "zap")}
+                >
+                  {zappedByMe ? <TbBoltFilled /> : <TbBolt />}
+                  {zapTotalSats > 0 && (
+                    <span className="thread-action-count">
+                      {zapTotalSats.toLocaleString()}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+
+          {actionError?.postId === post.id && (
+            <p className="thread-action-error">{actionError.text}</p>
+          )}
+
+          {activeTray === "repost" && (
+            <div
+              className="thread-repost-menu"
+              role="group"
+              aria-label="Repost or quote post"
+            >
+              <button
+                type="button"
+                className={`thread-repost-choice${repostedByMe ? " done" : ""}`}
+                disabled={repostedByMe || repostingId === post.id}
+                onClick={() => void handleRepost(post)}
+              >
+                <TbRepeat aria-hidden />
+                <span>
+                  {repostingId === post.id
+                    ? "Reposting…"
+                    : repostedByMe
+                      ? "Reposted"
+                      : "Repost"}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="thread-repost-choice"
+                onClick={() => {
+                  setOpenTray(null);
+                  setComposeTarget({ kind: "quote", post });
+                }}
+              >
+                <TbQuote aria-hidden />
+                <span>Quote post</span>
+              </button>
+            </div>
+          )}
+
+          {activeTray === "react" && (
+            <div className="thread-reactions-wrap">
+              <div
+                className="thread-reactions-tray"
+                role="group"
+                aria-label="Reactions"
+              >
+                {QUICK_REACTIONS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className={`thread-reaction-btn${myReaction === emoji ? " mine" : ""}`}
+                    aria-label={`React ${emoji}`}
+                    onClick={() => handleReact(post, emoji)}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+                <EmojiButton
+                  open={customEmojiFor === post.id}
+                  onToggle={() =>
+                    setCustomEmojiFor((curr) =>
+                      curr === post.id ? null : post.id,
+                    )
+                  }
+                />
+              </div>
+              {customEmojiFor === post.id && (
+                <EmojiPanel
+                  onPick={(emoji) => handleReact(post, emoji)}
+                  onClose={() => setCustomEmojiFor(null)}
+                />
+              )}
+            </div>
+          )}
+
+          {activeTray === "zap" && myPubkey && !mine && (
+            <div className="thread-zap-tray">
+              <NoteZapForm
+                myPubkey={myPubkey}
+                recipientPubkey={post.pubkey}
+                recipientName={nameFor(post.pubkey)}
+                eventId={post.id}
+                gameId={gameContext?.gameId}
+                gameAddress={gameAddress}
+                onZapped={(sats, message) => {
+                  setEngagement((prev) => ({
+                    ...prev,
+                    [post.id]: applyOptimisticZap(prev[post.id], {
+                      senderPubkey: myPubkey,
+                      amountSats: sats,
+                      comment: message,
+                    }),
+                  }));
+                  onToast?.(
+                    `Sent ${sats.toLocaleString()} sat${sats === 1 ? "" : "s"}!`,
+                    "success",
+                  );
+                }}
+                onDone={() => setOpenTray(null)}
+              />
+            </div>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   return (
     <Modal
       open={open}
@@ -597,7 +1016,7 @@ export function GameThreadModal({
     >
       <div className="thread-toolbar">
         <span className="thread-count">
-          {loading && posts.length === 0
+          {loading && unmutedPosts.length === 0
             ? "Loading…"
             : `${posts.length} post${posts.length === 1 ? "" : "s"}`}
           {showList && zapLines.length > 0 &&
@@ -623,14 +1042,14 @@ export function GameThreadModal({
       <div className="thread-scroll">
         {loadError && <div className="thread-error">{loadError}</div>}
 
-      {!loading && posts.length === 0 && zapLines.length === 0 && !loadError && (
+      {!loading && posts.length === 0 && spamPosts.length === 0 && zapLines.length === 0 && !loadError && (
         <div className="thread-empty">
           No posts yet. When you share a move to the game thread, it shows up
           here, along with any replies.
         </div>
       )}
 
-      {loading && posts.length === 0 && !loadError && <ThreadSkeleton />}
+      {loading && unmutedPosts.length === 0 && !loadError && <ThreadSkeleton />}
 
       <ol className="thread-list">
         {showList && timeline.map((item) => {
@@ -660,366 +1079,25 @@ export function GameThreadModal({
               </li>
             );
           }
-          const { post } = item;
-          const mine = post.pubkey === myPubkey;
-          const stats = engagement[post.id];
-          const localReaction = noteActions.reactions[post.id];
-          const localZapSats = noteActions.zaps[post.id] ?? 0;
-          const localReposted = Boolean(noteActions.reposts[post.id]);
-
-          const reactions = stats?.reactions ?? [];
-          const myReaction =
-            localReaction || reactions.find((r) => r.mine)?.emoji;
-          const displayReactions =
-            localReaction && !reactions.some((r) => r.emoji === localReaction)
-              ? [
-                  ...reactions,
-                  {
-                    emoji: localReaction,
-                    count: 1,
-                    mine: true,
-                    pubkeys: [myPubkey.toLowerCase()],
-                  },
-                ]
-              : reactions;
-
-          const zapTotalSats = Math.max(stats?.zapTotalSats ?? 0, localZapSats);
-          const zapCount = stats?.zapCount ?? (localZapSats > 0 ? 1 : 0);
-          const zappedByMe = Boolean((stats?.myZapSats ?? 0) > 0 || localZapSats > 0);
-          const repostCount = Math.max(
-            stats?.repostCount ?? 0,
-            localReposted ? 1 : 0,
-          );
-          const repostedByMe = Boolean(stats?.repostedByMe || localReposted);
-          const zapsExpanded = expandedZaps.has(post.id);
-          const activeTray = openTray?.postId === post.id ? openTray.kind : null;
-          const replyingHere =
-            composeTarget?.kind === "reply" && composeTarget.post.id === post.id;
-          const quotingHere =
-            composeTarget?.kind === "quote" && composeTarget.post.id === post.id;
-          const hasEngagementRow =
-            displayReactions.length > 0 || zapTotalSats > 0;
-
-          return (
-            <li
-              key={post.id}
-              data-post-id={post.id}
-              className={`thread-post${mine ? " mine" : ""}${highlightId === post.id ? " focused" : ""}`}
-            >
-              <button
-                type="button"
-                className="thread-avatar-btn"
-                aria-label={`View ${nameFor(post.pubkey)}'s profile`}
-                title="View profile"
-                onClick={() => setProfileFor(post.pubkey)}
-              >
-                <UserAvatar src={profiles[post.pubkey]?.picture} className="thread-avatar" />
-              </button>
-              <div className="thread-post-body">
-                <div className="thread-post-meta">
-                  <button
-                    type="button"
-                    className="thread-author"
-                    onClick={() => setProfileFor(post.pubkey)}
-                  >
-                    {nameFor(post.pubkey)}
-                  </button>
-                  <span className="thread-when">
-                    {post.pending ? "Posted" : formatWhen(post.created_at)}
-                  </span>
-                </div>
-                <div className="thread-content">
-                  {trimAroundBlocks(splitNoteContent(post.content), isBlockLink).map((seg, i) =>
-                    seg.type === "text" ? (
-                      <span key={i}>{seg.text}</span>
-                    ) : seg.type === "link" ? (
-                      <NoteLink
-                        key={i}
-                        url={seg.url}
-                        blur={post.pubkey !== myPubkey && !follows?.has(post.pubkey)}
-                        currentGameId={gameContext?.gameId}
-                        currentGameScore={currentGameScore}
-                        resolveName={(pk) => profiles[pk]?.displayName || profiles[pk]?.name || undefined}
-                      />
-                    ) : (
-                      <button
-                        key={i}
-                        type="button"
-                        className="thread-mention"
-                        onClick={() => setProfileFor(seg.pubkey)}
-                      >
-                        @{seg.pubkey === myPubkey ? "you" : nameFor(seg.pubkey)}
-                      </button>
-                    ),
-                  )}
-                </div>
-
-                {hasEngagementRow && (
-                  <div className="thread-engagement">
-                    {zapTotalSats > 0 && (
-                      <button
-                        type="button"
-                        className={`thread-engagement-pill zap${zapsExpanded ? " active" : ""}`}
-                        aria-expanded={zapsExpanded}
-                        title={
-                          stats?.zaps.length
-                            ? "Show received zaps"
-                            : `${zapTotalSats.toLocaleString()} sats zapped`
-                        }
-                        onClick={() => {
-                          if (stats?.zaps.length) toggleZapsExpanded(post.id);
-                        }}
-                      >
-                        <TbBoltFilled aria-hidden />
-                        <span>
-                          {zapTotalSats.toLocaleString()} sat
-                          {zapTotalSats === 1 ? "" : "s"}
-                          {zapCount > 1 ? ` · ${zapCount}` : ""}
-                        </span>
-                      </button>
-                    )}
-                    {displayReactions.map((r) => (
-                      <button
-                        key={r.emoji}
-                        type="button"
-                        className={`thread-engagement-pill reaction${r.mine ? " mine" : ""}`}
-                        disabled={post.pending || r.mine}
-                        title={
-                          r.mine
-                            ? `You reacted ${r.emoji}`
-                            : `React with ${r.emoji}`
-                        }
-                        onClick={() => handleReact(post, r.emoji)}
-                      >
-                        <span className="thread-engagement-emoji">{r.emoji}</span>
-                        <span>{r.count}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {zapsExpanded && stats && stats.zaps.length > 0 && (
-                  <ul className="thread-zaps-list" aria-label="Received zaps">
-                    {stats.zaps.map((z) => (
-                      <li key={z.id} className="thread-zap-row">
-                        <button
-                          type="button"
-                          className="thread-zap-sender"
-                          onClick={() => z.senderPubkey && setProfileFor(z.senderPubkey)}
-                          disabled={!z.senderPubkey}
-                        >
-                          <UserAvatar
-                            src={profiles[z.senderPubkey]?.picture}
-                            className="thread-zap-avatar"
-                          />
-                          <span className="thread-zap-name">
-                            {z.senderPubkey ? nameFor(z.senderPubkey) : "Someone"}
-                          </span>
-                        </button>
-                        <span className="thread-zap-amount">
-                          ⚡ {z.amountSats.toLocaleString()}
-                        </span>
-                        {z.comment && (
-                          <span className="thread-zap-comment">
-                            {z.comment.replace(/\s+/g, " ").trim()}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {!post.pending && (
-                  <div className="thread-post-actions">
-                    <button
-                      type="button"
-                      className={`thread-action${replyingHere ? " active" : ""}`}
-                      aria-pressed={replyingHere}
-                      aria-label={`Reply to ${nameFor(post.pubkey)}`}
-                      title="Reply"
-                      onClick={() => {
-                        setOpenTray(null);
-                        setComposeTarget(
-                          replyingHere ? null : { kind: "reply", post },
-                        );
-                      }}
-                    >
-                      {replyingHere ? <TbMessageCircleFilled /> : <TbMessageCircle />}
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`thread-action${repostedByMe ? " lit" : ""}${activeTray === "repost" || quotingHere ? " active" : ""}`}
-                      aria-expanded={activeTray === "repost"}
-                      aria-label={
-                        repostedByMe
-                          ? "Reposted or quote post"
-                          : "Repost or quote post"
-                      }
-                      title="Repost / Quote post"
-                      onClick={() => toggleTray(post.id, "repost")}
-                    >
-                      <TbRepeat />
-                      {repostCount > 0 && (
-                        <span className="thread-action-count">
-                          {repostCount.toLocaleString()}
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`thread-action${myReaction ? " lit" : ""}${activeTray === "react" ? " active" : ""}`}
-                      aria-expanded={activeTray === "react"}
-                      aria-label={
-                        myReaction
-                          ? `You reacted ${myReaction}. React again`
-                          : "React"
-                      }
-                      title={myReaction ? `You reacted ${myReaction}` : "React"}
-                      onClick={() => toggleTray(post.id, "react")}
-                    >
-                      {myReaction ? <TbHeartFilled /> : <TbHeart />}
-                      {myReaction && myReaction !== "❤️" && myReaction !== "+" && (
-                        <span className="thread-action-emoji">{myReaction}</span>
-                      )}
-                    </button>
-
-                    {!mine && (
-                      <button
-                        type="button"
-                        className={`thread-action${zappedByMe ? " lit" : ""}${activeTray === "zap" ? " active" : ""}`}
-                        aria-expanded={activeTray === "zap"}
-                        aria-label={
-                          zappedByMe
-                            ? `You zapped this post. Zap ${nameFor(post.pubkey)} again`
-                            : `Zap ${nameFor(post.pubkey)}`
-                        }
-                        title={
-                          zappedByMe
-                            ? `Zap ${nameFor(post.pubkey)} again`
-                            : `Zap ${nameFor(post.pubkey)}`
-                        }
-                        onClick={() => toggleTray(post.id, "zap")}
-                      >
-                        {zappedByMe ? <TbBoltFilled /> : <TbBolt />}
-                        {zapTotalSats > 0 && (
-                          <span className="thread-action-count">
-                            {zapTotalSats.toLocaleString()}
-                          </span>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {actionError?.postId === post.id && (
-                  <p className="thread-action-error">{actionError.text}</p>
-                )}
-
-                {activeTray === "repost" && (
-                  <div
-                    className="thread-repost-menu"
-                    role="group"
-                    aria-label="Repost or quote post"
-                  >
-                    <button
-                      type="button"
-                      className={`thread-repost-choice${repostedByMe ? " done" : ""}`}
-                      disabled={repostedByMe || repostingId === post.id}
-                      onClick={() => void handleRepost(post)}
-                    >
-                      <TbRepeat aria-hidden />
-                      <span>
-                        {repostingId === post.id
-                          ? "Reposting…"
-                          : repostedByMe
-                            ? "Reposted"
-                            : "Repost"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="thread-repost-choice"
-                      onClick={() => {
-                        setOpenTray(null);
-                        setComposeTarget({ kind: "quote", post });
-                      }}
-                    >
-                      <TbQuote aria-hidden />
-                      <span>Quote post</span>
-                    </button>
-                  </div>
-                )}
-
-                {activeTray === "react" && (
-                  <div className="thread-reactions-wrap">
-                    <div
-                      className="thread-reactions-tray"
-                      role="group"
-                      aria-label="Reactions"
-                    >
-                      {QUICK_REACTIONS.map((emoji) => (
-                        <button
-                          key={emoji}
-                          type="button"
-                          className={`thread-reaction-btn${myReaction === emoji ? " mine" : ""}`}
-                          aria-label={`React ${emoji}`}
-                          onClick={() => handleReact(post, emoji)}
-                        >
-                          {emoji}
-                        </button>
-                      ))}
-                      <EmojiButton
-                        open={customEmojiFor === post.id}
-                        onToggle={() =>
-                          setCustomEmojiFor((curr) =>
-                            curr === post.id ? null : post.id,
-                          )
-                        }
-                      />
-                    </div>
-                    {customEmojiFor === post.id && (
-                      <EmojiPanel
-                        onPick={(emoji) => handleReact(post, emoji)}
-                        onClose={() => setCustomEmojiFor(null)}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {activeTray === "zap" && myPubkey && !mine && (
-                  <div className="thread-zap-tray">
-                    <NoteZapForm
-                      myPubkey={myPubkey}
-                      recipientPubkey={post.pubkey}
-                      recipientName={nameFor(post.pubkey)}
-                      eventId={post.id}
-                      gameId={gameContext?.gameId}
-                      gameAddress={gameAddress}
-                      onZapped={(sats, message) => {
-                        setEngagement((prev) => ({
-                          ...prev,
-                          [post.id]: applyOptimisticZap(prev[post.id], {
-                            senderPubkey: myPubkey,
-                            amountSats: sats,
-                            comment: message,
-                          }),
-                        }));
-                        onToast?.(
-                          `Sent ${sats.toLocaleString()} sat${sats === 1 ? "" : "s"}!`,
-                          "success",
-                        );
-                      }}
-                      onDone={() => setOpenTray(null)}
-                    />
-                  </div>
-                )}
-              </div>
-            </li>
-          );
+          return renderPost(item.post);
         })}
       </ol>
+      {spamPosts.length > 0 && (
+        <div className="thread-spam">
+          <button
+            type="button"
+            className="thread-spam-toggle"
+            aria-expanded={showSpam}
+            onClick={() => setSpamToggled(!showSpam)}
+          >
+            {spamPosts.length} likely spam
+            <span aria-hidden="true">{showSpam ? " ▾" : " ▸"}</span>
+          </button>
+          {showSpam && (
+            <ol className="thread-list">{spamPosts.map((post) => renderPost(post, true))}</ol>
+          )}
+        </div>
+      )}
       <div ref={listEndRef} />
       </div>
       {profileFor && (

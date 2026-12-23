@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import "../../src/vendor/nspam.js";
-import { judgeSpam, NSPAM_LABEL, type NspamApi } from "../../src/nostr/spam";
+import { judgeNotes, judgeSpam, NSPAM_LABEL, type NspamApi } from "../../src/nostr/spam";
 import type { Notification } from "../../src/stores/notificationStore";
 
 const ROOT = join(__dirname, "..", "..");
@@ -115,5 +115,25 @@ describe("judgeSpam", () => {
     expect(judgeSpam(asNotifications(bot, "bot"), () => false, null, null).size).toBe(0);
     const zaps = asNotifications(bot, "bot").map((n) => ({ ...n, type: "zap" as const }));
     expect(judgeSpam(zaps, () => false, N, MODEL).size).toBe(0);
+  });
+
+  it("catches spam seen in real game threads, and not a real reply", () => {
+    const reply = (id: string, content: string) => ({
+      id,
+      pubkey: id,
+      created_at: 1_766_000_000,
+      kind: 1,
+      tags: [["e", "f".repeat(64), "", "root"], ["p", "a".repeat(64)]],
+      content,
+    });
+    const spam = judgeNotes(
+      [
+        reply("scam", "🚨 Wallet Snapshot Ready:\nVerify your on-chain activity to claim your allocation.\n\nParticipate:\nhttps://example.com/?ref=b9mhic"),
+        reply("person", "I shall consider it"),
+      ],
+      N,
+      MODEL,
+    );
+    expect([...spam]).toEqual(["scam"]);
   });
 });

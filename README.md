@@ -30,13 +30,16 @@ The full rules are in the app: tap the rules button next to the score during a g
 ## Features
 
 - **Encrypted games:** game state is encrypted between the two players with NIP-44, and your rack is encrypted to yourself.
-- **Zaps:** zap your opponent after a move or nudge them when it's their turn, with an optional message. Incoming zaps show up in the Zaps panel.
-- **Game threads:** each game can have a public thread, and moves can be shared as replies.
+- **Zaps:** zap your opponent after a move or nudge them when it's their turn, with an optional message.
+- **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game.
+- **Notifications:** zaps and thread replies from all your games, with quick replies, reactions, and zaps.
+- **Spam and mutes:** likely spam from strangers is collapsed with its links turned off, in game threads and notifications. It's checked on your device. Your Nostr mute list applies in both places.
 - **Lobby:** see your active and finished games. Games idle for weeks fade, and after 14 days you can declare a game abandoned.
+- **Move history:** every turn with its words and points.
 - **Achievements:** Zapathon, Zap Square, Double Word, and High Score.
-- **Player profiles:** open any player's profile from the game and zap them from there.
+- **Player profiles:** open any player's profile to zap, follow, or mute them, or copy their npub.
 - **Leaderboard:** you can opt in to publish final scores to the [Gamestr](https://gamestr.io) leaderboard.
-- **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger.
+- **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger. When the squares are small, the board zooms in while you drag.
 - **Settings sync:** preferences are stored on Nostr, so they follow you between devices.
 
 ## Sign-in
@@ -82,8 +85,11 @@ npm run lint
 The dev server has pages that render real components with fake data. They're left out of production builds.
 
 - `/?demo=motion`: animations, toasts, and the zap animation.
-- `/?demo=notifications`: the Zaps panel with sample zaps. Add `&open=1` to open it on load.
+- `/?demo=notifications`: the notifications panel with sample zaps and posts. Add `&open=1` to open it on load.
 - `/?demo=drag`: the board and rack with sample tiles, for trying mouse and touch drags.
+- `/?demo=layout`: the game screen layout and board scaling.
+- `/?demo=movecard`: the board snapshot attached to move posts.
+- `/?demo=composer`: the reply composer and its mentions.
 
 ### Dictionary
 
@@ -101,7 +107,7 @@ src/
 ├── components/  React UI
 ├── hooks/       useNostr, useGame, useWallet, useNotifications, …
 ├── settings/    Local and Nostr-synced preferences
-├── stores/      Small shared stores (notifications)
+├── stores/      Small shared stores (notifications, moderation, games list)
 ├── utils/       Achievements, stats, game decay, URL safety, key backup sheets and QR reading
 └── scripts/     Dev playgrounds and repair tools
 tests/           Vitest tests
@@ -117,10 +123,15 @@ Built with React 18, TypeScript, Vite, [NDK](https://github.com/nostr-dev-kit/nd
 |------|-----|----------|
 | 0 | NIP-01 | Profiles |
 | 1 | NIP-01, NIP-10 | Game threads and move shares |
+| 3 | NIP-02 | Follow list |
 | 5 | NIP-09 | Deleting games and backups |
+| 6 | NIP-18 | Reposts |
+| 7 | NIP-25 | Reactions |
 | 9734 / 9735 | NIP-57 | Zap requests and receipts |
+| 10000 | NIP-51 | Mute list |
 | 10002 | NIP-65 | Relay lists |
 | 13194, 23194, 23195 | NIP-47 | Nostr Wallet Connect |
+| 24242 | Blossom | Authorizing board snapshot uploads |
 | 27235 | NIP-98 | Authenticated image uploads (profile pictures) |
 | 30078 | NIP-78 | Game state, racks, settings, and wallet backups |
 | 30762 | Gamestr | Leaderboard scores |
@@ -148,6 +159,7 @@ Profiles and relay lists are looked up on indexer relays (purplepag.es, indexer.
 - Two players per game.
 - The tile bag is part of the shared game state, so a player who reads the decrypted event can see what's left in it.
 - No spectator mode or move-by-move replay.
+- Spam is only filtered in Words With Zaps. Other Nostr apps still show it in the same thread.
 
 ## Contributing
 
