@@ -4,6 +4,7 @@ import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import AmountInput from "./AmountInput";
 import UserAvatar from "./UserAvatar";
 import ProfileOverlay from "./ProfileOverlay";
+import { PaymentMessage, TransactionFields } from "./TransactionDetails";
 import { WalletKind, type Transaction } from "../types/wallet";
 import type { NostrProfile } from "../types/nostr";
 import {
@@ -36,7 +37,7 @@ import {
   type ParsedSparkInputSummary,
 } from "../wallet/spark";
 import { loadMnemonic } from "../wallet/spark/storage";
-import { getTransactionHistory } from "../wallet/walletManager";
+import { getLightningAddress, getTransactionHistory } from "../wallet/walletManager";
 import {
   enrichTransactionsWithZapReceipts,
   formatWalletCounterparty,
@@ -1051,6 +1052,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     connectBitcoinConnect,
     disconnectBitcoinConnect,
     disconnect,
+    forgetWallet,
     refreshBalance,
     state,
   } = useWallet();
@@ -1126,7 +1128,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [isHistoryScrolled, setIsHistoryScrolled] = useState(false);
   const [backupCalloutDismissed, setBackupCalloutDismissed] = useState(false);
   const [refreshingWallet, setRefreshingWallet] = useState(false);
-  const loadingTxRef = useRef(false);
+  const loadingTxRef = useRef<string | null>(null);
   const enrichmentGenRef = useRef(0);
   const inFlightProfilesRef = useRef<Set<string>>(new Set());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1151,6 +1153,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     kind: WalletKind;
   } | null>(null);
   const [clearFromBrowser, setClearFromBrowser] = useState(true);
+  // After a switch: the profile still names another Lightning address.
+  const [addressOffer, setAddressOffer] = useState<{
+    from: string | null;
+    to: string;
+  } | null>(null);
 
   // Backup deletion confirmation state
   const [backupToDelete, setBackupToDelete] = useState<"spark" | "nwc" | null>(
@@ -1226,11 +1233,19 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const canSend =
     isSparkActive || (isNwcActive && nwcCapabilities.pay) || isBCActive;
 
+  const activeWalletKey = activeWallet?.id || (bitcoinConnectConnected ? "bc" : "");
+  const activeWalletKeyRef = useRef(activeWalletKey);
+  activeWalletKeyRef.current = activeWalletKey;
+
   // Load transactions (and progressively enrich with Nostr kind 9735 zap receipts)
   const loadTransactions = useCallback(
     async (reset = false, forceRefreshReceipts = false) => {
-      if (loadingTxRef.current) return;
-      loadingTxRef.current = true;
+      // One load at a time per wallet. After a switch, the new wallet loads
+      // right away and the old wallet's late answer is dropped.
+      const walletKey = activeWalletKeyRef.current;
+      if (loadingTxRef.current === walletKey) return;
+      loadingTxRef.current = walletKey;
+      const stale = () => activeWalletKeyRef.current !== walletKey;
       setLoadingTransactions(true);
       try {
         const offset = reset ? 0 : transactions.length;
@@ -1238,6 +1253,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           limit: TRANSACTIONS_PER_PAGE,
           offset,
         });
+        if (stale()) return;
         if (reset) {
           setTransactions(result.transactions);
         } else {
@@ -1284,16 +1300,26 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       } catch (e) {
         console.error("Failed to load transactions:", e);
       } finally {
-        loadingTxRef.current = false;
-        setLoadingTransactions(false);
+        if (loadingTxRef.current === walletKey) {
+          loadingTxRef.current = null;
+          setLoadingTransactions(false);
+        }
       }
     },
     [transactions.length],
   );
 
   // Auto-load history whenever the wallet home view is active with a connected wallet
-  const activeWalletKey = activeWallet?.id || (bitcoinConnectConnected ? "bc" : "");
+  const shownWalletKeyRef = useRef(activeWalletKey);
   useEffect(() => {
+    if (shownWalletKeyRef.current !== activeWalletKey) {
+      shownWalletKeyRef.current = activeWalletKey;
+      enrichmentGenRef.current++;
+      setEnrichingZaps(false);
+      setTransactions([]);
+      setHasMoreTransactions(false);
+      setExpandedTxId(null);
+    }
     setIsHistoryScrolled(false);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
@@ -1533,7 +1559,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setView("spark-options");
     } else if (
       view === "lightning-address" ||
-      (view === "backup" && hasConnectedWallet)
+      ((view === "backup" ||
+        view === "spark-options" ||
+        view === "nwc-options") &&
+        hasConnectedWallet)
     ) {
       setView("settings");
     } else {
@@ -1547,6 +1576,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       if (e.key !== "Escape") return;
       if (document.querySelector("[data-wwz-overlay]")) return;
       if (walletToRemove || backupToDelete) return;
+      if (addressOffer) {
+        setAddressOffer(null);
+        setError(null);
+        return;
+      }
       if (showMnemonic) {
         setShowMnemonic(false);
         setViewMnemonic(null);
@@ -1574,6 +1608,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     view,
     walletToRemove,
     backupToDelete,
+    addressOffer,
     showMnemonic,
     showNwcUri,
     lnAddressToDelete,
@@ -1605,7 +1640,80 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     return () => clearTimeout(timer);
   }, [newUsername, view]);
 
+  // One wallet of each kind can be saved; one is in use at a time.
+  const isKindSaved = (kind: WalletKind) =>
+    wallets.some((w) => w.kind === kind) ||
+    (kind === WalletKind.SPARK ? hasSparkWallet : hasNwcWallet);
+  const kindLabel = (kind: WalletKind) =>
+    kind === WalletKind.SPARK ? "Spark wallet" : "NWC wallet";
+
+  /**
+   * After changing wallets, offer to point the profile's Lightning address at
+   * the new one. Without that, zaps keep going to the previous wallet.
+   */
+  const offerAddressUpdate = async (kind: WalletKind) => {
+    const pubkey = getCurrentUser()?.pubkey;
+    if (!pubkey) return;
+    const [profile] = await Promise.all([
+      fetchProfile(pubkey, { fresh: true }).catch(() => null),
+      kind === WalletKind.SPARK
+        ? refreshSparkLightningAddress().catch(() => null)
+        : null,
+    ]);
+    // Without the profile there's nothing to compare, or to safely change.
+    if (!profile || getCurrentUser()?.pubkey !== pubkey) return;
+    const to = getLightningAddress()?.trim();
+    const from = profile.lud16?.trim() || null;
+    if (!to) {
+      if (from) {
+        onToast?.(
+          `This wallet has no Lightning address, so zaps still go to ${from}`,
+          "info",
+        );
+      }
+      return;
+    }
+    if (from?.toLowerCase() !== to.toLowerCase()) setAddressOffer({ from, to });
+  };
+
+  const handleSwitchWallet = async (kind: WalletKind) => {
+    try {
+      setLoading(true);
+      setLoadingAction(`switching:${kind}`);
+      setError(null);
+      setBackupStatus(null);
+      await (kind === WalletKind.SPARK
+        ? reconnectSparkWallet()
+        : reconnectNwcWallet());
+      onToast?.(`Switched to your ${kindLabel(kind)}`, "success");
+      setView("main");
+      void offerAddressUpdate(kind);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't switch wallets");
+    } finally {
+      setLoading(false);
+      setLoadingAction(null);
+    }
+  };
+
+  const handleAcceptAddressOffer = async () => {
+    if (!addressOffer) return;
+    try {
+      setLoading(true);
+      setError(null);
+      await updateProfileLightningAddress(addressOffer.to);
+      setProfileLnAddress(addressOffer.to);
+      setAddressOffer(null);
+      onToast?.("Profile updated", "success");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to update profile");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleCreateSpark = async () => {
+    const addingSecond = Boolean(activeWallet);
     try {
       setLoading(true);
       setLoadingAction("creating");
@@ -1626,6 +1734,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setBackupStatusChecked(true);
       // Skip mnemonic screen — callout & glow on "Manage Backups" nudge backup
       setView("main");
+      if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create wallet");
     } finally {
@@ -1635,6 +1744,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   };
 
   const handleImportSpark = async () => {
+    const addingSecond = Boolean(activeWallet);
     try {
       setLoading(true);
       setError(null);
@@ -1642,6 +1752,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       markBackupConfirmed();
       setSparkMnemonic("");
       setView("main");
+      if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to import wallet");
     } finally {
@@ -1726,6 +1837,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   };
 
   const handleRestoreSparkBackup = async (backup: SparkBackupEntry) => {
+    const addingSecond = Boolean(activeWallet);
     const currentUser = getCurrentUser();
     if (!currentUser?.pubkey) {
       setError("Must be logged in to restore");
@@ -1742,6 +1854,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       await refreshBalance(true);
       setBackupStatus("Spark wallet restored from Nostr");
       setView("main");
+      if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Restore failed");
     } finally {
@@ -1768,6 +1881,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const handleConnectNwcUri = async () => {
     const trimmed = nwcUriInput.trim();
     if (!trimmed) return;
+    const addingSecond = Boolean(activeWallet);
 
     try {
       setLoading(true);
@@ -1778,6 +1892,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setBackupStatus("NWC wallet connected");
       onToast?.("NWC wallet connected", "success");
       setView("main");
+      if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Failed to connect NWC wallet",
@@ -1789,6 +1904,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   };
 
   const handleRestoreNwcBackup = async (backup: NwcBackupItem) => {
+    const addingSecond = Boolean(activeWallet);
     try {
       setLoading(true);
       setLoadingAction(`restoring-nwc:${backup.id}`);
@@ -1797,6 +1913,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setBackupStatus(`NWC wallet restored from ${backup.sourceApp}`);
       onToast?.(`Restored NWC wallet from ${backup.sourceApp}`, "success");
       setView("main");
+      if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Failed to restore NWC wallet",
@@ -1827,6 +1944,14 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
   const handleConfirmRemoveWallet = async () => {
     if (!walletToRemove) return;
+    const { kind } = walletToRemove;
+    const next = kind === WalletKind.SPARK ? WalletKind.NWC : WalletKind.SPARK;
+    const switchesTo =
+      walletToRemove.id !== "bitcoin-connect" &&
+      activeWallet?.kind === kind &&
+      isKindSaved(next)
+        ? next
+        : null;
 
     try {
       setLoading(true);
@@ -1834,6 +1959,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       // Handle external wallets
       if (walletToRemove.id === "bitcoin-connect") {
         await disconnectBitcoinConnect();
+      } else if (isKindSaved(next)) {
+        await forgetWallet(kind);
       } else {
         await disconnect(walletToRemove.id, { clearFromBrowser });
       }
@@ -1841,7 +1968,13 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setWalletToRemove(null);
       setClearFromBrowser(true);
       setView("main");
+      if (switchesTo !== null) {
+        onToast?.(`Switched to your ${kindLabel(switchesTo)}`, "success");
+        void offerAddressUpdate(switchesTo);
+      }
     } catch (e) {
+      setWalletToRemove(null);
+      setClearFromBrowser(true);
       setError(e instanceof Error ? e.message : "Failed to remove wallet");
     } finally {
       setLoading(false);
@@ -2003,6 +2136,14 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   // Wallet removal confirmation modal
   if (walletToRemove) {
     const isExternalWallet = walletToRemove.id === "bitcoin-connect";
+    const isSpark = walletToRemove.kind === WalletKind.SPARK;
+    const next = isSpark ? WalletKind.NWC : WalletKind.SPARK;
+    // With another wallet saved, removing always forgets this one: switching
+    // is how you stop using it and keep it.
+    const hasOther = !isExternalWallet && isKindSaved(next);
+    const switches = hasOther && activeWallet?.kind === walletToRemove.kind;
+    const mayLackBackup =
+      !isExternalWallet && isSpark && clearFromBrowser && !backupConfirmed;
 
     return (
       <div className="wallet-settings-overlay t-overlay-in">
@@ -2014,6 +2155,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           </p>
 
           {!isExternalWallet &&
+            !hasOther &&
             (walletToRemove.kind === WalletKind.SPARK ||
               walletToRemove.kind === WalletKind.NWC) && (
             <label className="wallet-checkbox-label">
@@ -2032,10 +2174,19 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           >
             {isExternalWallet
               ? "You can reconnect anytime."
-              : clearFromBrowser
-                ? "Your wallet backup on Nostr relays will remain. You can restore it later."
-                : "Wallet will stay in browser storage for quick reconnection."}
+              : !clearFromBrowser
+                ? "Wallet will stay in browser storage for quick reconnection."
+                : isSpark
+                  ? "It will be cleared from this browser. If you backed it up, you can restore it later."
+                  : "It will be cleared from this browser. You can connect it again with its connection string or a backup."}
+            {switches && ` You'll switch to your ${kindLabel(next)}.`}
           </p>
+          {mayLackBackup && (
+            <div className="wallet-error" style={{ marginTop: "12px" }}>
+              This wallet may not be backed up. Save its recovery phrase first,
+              or you could lose its sats.
+            </div>
+          )}
 
           <div className="wallet-actions" style={{ marginTop: "20px" }}>
             <button
@@ -2053,6 +2204,47 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               disabled={loading}
             >
               {loading ? "Disconnecting..." : "Disconnect"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (addressOffer) {
+    return (
+      <div className="wallet-settings-overlay t-overlay-in">
+        <div className="wallet-settings-modal t-overlay-panel-in">
+          <h2>Update your Lightning address?</h2>
+          <p className="wallet-hint" style={{ marginBottom: "16px" }}>
+            {addressOffer.from
+              ? "Your profile still has a different address, so zaps won't go to the wallet you're using now."
+              : "Your profile has no Lightning address, so people can't zap you."}
+          </p>
+          <dl className="address-offer">
+            <dt>On your profile</dt>
+            <dd>{addressOffer.from ?? "None"}</dd>
+            <dt>This wallet</dt>
+            <dd>{addressOffer.to}</dd>
+          </dl>
+          {error && <div className="wallet-error">{error}</div>}
+          <div className="wallet-actions" style={{ marginTop: "20px" }}>
+            <button
+              className="wallet-btn secondary"
+              onClick={() => {
+                setAddressOffer(null);
+                setError(null);
+              }}
+              disabled={loading}
+            >
+              {addressOffer.from ? "Keep it" : "Not now"}
+            </button>
+            <button
+              className="wallet-btn primary"
+              onClick={handleAcceptAddressOffer}
+              disabled={loading}
+            >
+              {loading ? "Updating..." : "Update profile"}
             </button>
           </div>
         </div>
@@ -2566,7 +2758,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                                 <span
                                   className={`transaction-zap-message${rawComment ? " is-zap-comment" : ""}${isExpanded ? " is-expanded" : ""}`}
                                 >
-                                  {messageText}
+                                  <PaymentMessage
+                                    text={messageText}
+                                    links={isExpanded}
+                                  />
                                 </span>
                               ) : tx.zapPubkey ? (
                                 <span className="transaction-zap-fallback">
@@ -2630,29 +2825,19 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
                           {isExpanded && (
                             <div className="transaction-details">
-                              {messageText && (
-                                <div className="transaction-detail-block">
-                                  <span className="transaction-message-label">
-                                    {rawComment ? "Zap Message" : "Note"}
-                                  </span>
-                                  <span className="transaction-message-text">
-                                    {messageText}
-                                  </span>
-                                </div>
-                              )}
                               <div className="transaction-detail-meta">
                                 <span>
                                   {new Date(
                                     tx.timestamp * 1000,
                                   ).toLocaleString()}
                                 </span>
-                                {tx.lnAddress && <span>{tx.lnAddress}</span>}
                                 {!hideBalance &&
                                   tx.feesSats !== undefined &&
                                   tx.feesSats > 0 && (
                                     <span>Fee: {tx.feesSats} sats</span>
                                   )}
                               </div>
+                              <TransactionFields tx={tx} />
                               {tx.zapPubkey && (
                                 <div className="transaction-detail-actions">
                                   <button
@@ -2772,21 +2957,33 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               <div className="wallet-success">{backupStatus}</div>
             )}
 
-            {/* Connected Wallet */}
+            {/* Your wallets: one of each kind, one in use */}
             {(wallets.length > 0 || bitcoinConnectConnected) && (
               <div className="wallet-section">
-                <h3>Connected Wallet</h3>
+                <h3>Your Wallets</h3>
                 <div className="wallet-list">
-                  {wallets.map((wallet) => {
-                    const isNwc = wallet.kind === WalletKind.NWC;
-                    const identity = getStoredWalletIdentity(wallet, {
-                      sparkLightningAddress: sparkLnAddress,
-                      nwcLightningAddress,
-                    });
+                  {[WalletKind.SPARK, WalletKind.NWC].map((kind) => {
+                    const wallet = wallets.find((w) => w.kind === kind);
+                    if (!wallet && (bitcoinConnectConnected || !isKindSaved(kind)))
+                      return null;
+                    const isNwc = kind === WalletKind.NWC;
+                    // Not opened since signing in: only its kind is known.
+                    const identity = wallet
+                      ? getStoredWalletIdentity(wallet, {
+                          sparkLightningAddress: sparkLnAddress,
+                          nwcLightningAddress,
+                        })
+                      : {
+                          title: isNwc ? "NWC Wallet" : "Spark Wallet",
+                          typeBadge: null,
+                          subtitle: "Saved in this browser",
+                          fullLabel: isNwc ? "NWC Wallet" : "Spark Wallet",
+                        };
+                    const switching = loadingAction === `switching:${kind}`;
                     return (
                       <div
-                        key={wallet.id}
-                        className={`wallet-item ${wallet.active ? "active" : ""}`}
+                        key={kind}
+                        className={`wallet-item ${wallet?.active ? "active" : ""}`}
                       >
                         <div
                           className={`wallet-item-icon ${isNwc ? "nwc" : "spark"}`}
@@ -2812,16 +3009,27 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                           </span>
                         </div>
                         <div className="wallet-item-actions">
+                          {!wallet?.active && !bitcoinConnectConnected && (
+                            <button
+                              type="button"
+                              className="wallet-btn-small primary"
+                              onClick={() => handleSwitchWallet(kind)}
+                              disabled={loading}
+                            >
+                              {switching ? "Switching..." : "Switch"}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="wallet-btn-small danger"
                             onClick={() =>
                               setWalletToRemove({
-                                id: wallet.id,
+                                id: wallet?.id ?? "saved",
                                 name: identity.fullLabel,
-                                kind: wallet.kind,
+                                kind,
                               })
                             }
+                            disabled={loading}
                             title="Remove wallet"
                           >
                             <span className="btn-label">Remove</span>
@@ -2876,6 +3084,30 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       );
                     })()}
                 </div>
+                {!bitcoinConnectConnected &&
+                  [WalletKind.SPARK, WalletKind.NWC]
+                    .filter((kind) => !isKindSaved(kind))
+                    .map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        className="wallet-btn secondary wallet-add-second"
+                        disabled={loading}
+                        onClick={() => {
+                          setError(null);
+                          setBackupStatus(null);
+                          setView(
+                            kind === WalletKind.SPARK
+                              ? "spark-options"
+                              : "nwc-options",
+                          );
+                        }}
+                      >
+                        {kind === WalletKind.SPARK
+                          ? "Add a Spark wallet"
+                          : "Add an NWC wallet"}
+                      </button>
+                    ))}
               </div>
             )}
 
@@ -3233,8 +3465,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               <button
                 className="wallet-btn secondary"
                 onClick={() => {
-                  setView("main");
-                  setError(null);
+                  handleBack();
                   setNwcUriInput("");
                 }}
                 disabled={loading}

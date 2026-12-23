@@ -40,6 +40,7 @@ The full rules are in the app: tap the rules button next to the score during a g
 - **Player profiles:** open any player's profile to zap, follow, or mute them, or copy their npub.
 - **Leaderboard:** you can opt in to publish final scores to the [Gamestr](https://gamestr.io) leaderboard.
 - **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger. When the squares are small, the board zooms in while you drag.
+- **Profile and follows recovery:** if another app overwrote your profile or follow list, Edit Profile can look for older versions on relays, show what would change, and restore the one you pick. It uses [Lazarus](https://github.com/dmnyc/lazarus).
 - **Settings sync:** preferences are stored on Nostr, so they follow you between devices.
 
 ## Sign-in
@@ -67,6 +68,8 @@ A wallet is optional. You need one to send zaps.
 - **Spark wallet:** a self-custodial Lightning wallet that runs in the browser through the [Breez SDK](https://breez.technology). It can send, receive, show history, and hold a USDB stable balance. You can claim an `@breez.tips` Lightning address. Its recovery phrase is backed up to Nostr, encrypted to your own key with NIP-44.
 - **NWC wallet:** connect any Nostr Wallet Connect (NIP-47) wallet with a connection string. The connection string can be backed up to Nostr the same way.
 - **Bitcoin Connect:** connect an external wallet through [Bitcoin Connect](https://bitcoin-connect.com).
+
+You can keep one Spark wallet and one NWC wallet and switch between them in Wallet Settings. When you switch, the app offers to update the Lightning address on your profile.
 
 ## Development
 

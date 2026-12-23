@@ -253,6 +253,8 @@ export function mapSdkPayment(p: Payment): SparkPayment {
       type: isIncoming ? "incoming" : "outgoing",
       amountSats: 0,
       description,
+      invoice: details.invoiceDetails?.invoice || undefined,
+      txId: details.txHash || undefined,
       createdAt: timestamp,
       status,
       asset: "token",
@@ -283,6 +285,8 @@ export function mapSdkPayment(p: Payment): SparkPayment {
   let paymentHash: string | undefined;
   let lnAddress: string | undefined;
   let zapRequestJson: string | undefined;
+  let txId: string | undefined;
+  let onchainAddress: string | undefined;
 
   if (details?.type === "lightning") {
     description =
@@ -297,12 +301,16 @@ export function mapSdkPayment(p: Payment): SparkPayment {
     zapRequestJson = details.lnurlReceiveMetadata?.nostrZapRequest;
   } else if (details?.type === "spark") {
     description = details.invoiceDetails?.description || undefined;
+    invoice = details.invoiceDetails?.invoice || undefined;
     preimage = details.htlcDetails?.preimage;
     paymentHash = details.htlcDetails?.paymentHash;
   } else if (details?.type === "deposit") {
     description = "On-chain deposit";
+    txId = details.txId || undefined;
   } else if (details?.type === "withdraw") {
     description = "On-chain withdrawal";
+    txId = details.txId || undefined;
+    onchainAddress = details.destinationAddress || undefined;
   }
 
   return {
@@ -315,6 +323,8 @@ export function mapSdkPayment(p: Payment): SparkPayment {
     preimage,
     paymentHash,
     lnAddress,
+    txId,
+    onchainAddress,
     createdAt: timestamp,
     status,
     asset: "btc",
