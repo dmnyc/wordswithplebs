@@ -78,6 +78,23 @@ export function Lobby({
   const [selectedOpponent, setSelectedOpponent] = useState<NostrProfile | null>(
     null,
   );
+  // The wallet prompt can be closed for good; the nav bar's "Set up" button
+  // still opens wallet setup.
+  const [walletPromptDismissed, setWalletPromptDismissed] = useState(() => {
+    try {
+      return localStorage.getItem("wwz_wallet_prompt_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const dismissWalletPrompt = () => {
+    setWalletPromptDismissed(true);
+    try {
+      localStorage.setItem("wwz_wallet_prompt_dismissed", "1");
+    } catch {
+      /* private mode: hide for this visit only */
+    }
+  };
   const [joinGameId, setJoinGameId] = useState("");
   const [joinOpponent, setJoinOpponent] = useState("");
   const [showJoinForm, setShowJoinForm] = useState(false);
@@ -730,8 +747,19 @@ export function Lobby({
 
       {/* Wallet setup prompt once no wallet was found (Spark, NWC, or
           Bitcoin Connect; isWalletConnected covers all of them). */}
-      {!isWalletConnected && !walletChecking && onOpenWallet && (
+      {!isWalletConnected && !walletChecking && onOpenWallet && !walletPromptDismissed && (
         <div className="wallet-prompt">
+          <button
+            type="button"
+            className="wallet-prompt-close"
+            onClick={dismissWalletPrompt}
+            aria-label="Dismiss wallet setup"
+            title="Not now. You can set up a wallet from the top bar."
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
           <p className="wallet-prompt-title">Words With Zaps is better with zaps!</p>
           <p className="wallet-prompt-desc">Connect a wallet for the full experience.</p>
           <button className="wallet-prompt-btn" onClick={onOpenWallet}>

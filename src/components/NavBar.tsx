@@ -22,6 +22,7 @@ import {
   TbAccessPoint,
   TbArrowLeft,
   TbBolt,
+  TbBook,
   TbCode,
   TbExternalLink,
   TbInfoCircle,
@@ -51,6 +52,7 @@ interface NavBarProps {
   onOpenWalletSettings?: () => void;
   onOpenProfileSettings?: () => void;
   onOpenAbout?: () => void;
+  onOpenRules?: () => void;
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
   relayCount?: number;
@@ -90,6 +92,7 @@ export function NavBar({
   onOpenWalletSettings,
   onOpenProfileSettings,
   onOpenAbout,
+  onOpenRules,
   onShareGame,
   connectionMethod,
   relayCount,
@@ -459,6 +462,18 @@ export function NavBar({
             </div>
 
             <div className="menu-group">
+              {onOpenRules && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenRules();
+                  }}
+                >
+                  <TbBook className="menu-icon" aria-hidden="true" />
+                  How to play
+                </button>
+              )}
               {onOpenAbout && (
                 <button
                   className="menu-item icon-row"

@@ -991,6 +991,7 @@ export function GameThreadModal({
       open={open}
       onClose={onClose}
       title="Public game thread"
+      expandKey="thread"
       className="game-thread-modal"
       footer={
         <ThreadComposer

@@ -1,5 +1,6 @@
 import { createEvent, publishEvent, getCurrentUser } from "./client";
 import { GAMESTR_KIND, GAMESTR_GAME_ID } from "../types/nostr";
+import { PUBLIC_APP_ORIGIN } from "../utils/shareUrl";
 
 const PUBLISHED_GAMES_KEY = "wwz_gamestr_published_games";
 
@@ -29,16 +30,21 @@ export async function updateGamestrAfterGame(
   const tags: string[][] = [
     ["d", `${GAMESTR_GAME_ID}:${user.pubkey}:${gameId}`],
     ["game", GAMESTR_GAME_ID],
+    // Required by the Gamestr NIP: relays only index single-letter tags, so
+    // leaderboards find scores by the game's URL (NIP-73).
+    ["i", PUBLIC_APP_ORIGIN],
+    ["k", "web"],
     ["matchid", gameId],
     ["score", String(gameScore)],
     ["score:highestword", String(bestWordScore)],
     ["highestword", bestWord.toUpperCase()],
     ["p", user.pubkey],
-    ["state", "completed"],
+    ["state", "active"],
     ["result", outcome],
     ["mode", "multiplayer"],
     ["t", "puzzle"],
     ["t", "multiplayer"],
+    ["platform", "web"],
     ["alt", `Words With Zaps score: ${gameScore} pts (best word: ${bestWord.toUpperCase()} for ${bestWordScore} pts)`],
   ];
 

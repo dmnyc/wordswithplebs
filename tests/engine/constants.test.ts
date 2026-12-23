@@ -165,3 +165,29 @@ describe('NIP and BIP bonus words', async () => {
     for (const w of ['NIP', 'nips', 'BIP', 'bips']) expect(isBonusWord(w)).toBe(true);
   });
 });
+
+describe('Nostr bonus words', async () => {
+  const { BITCOIN_BONUS_WORDS, NOSTR_BONUS_WORDS, BONUS_WORDS, isBonusWord } =
+    await import('../../src/engine/constants');
+  const { bonusKind } = await import('../../src/utils/moveCard');
+  const { readFileSync } = await import('node:fs');
+  const dictionary = new Set(
+    readFileSync('public/dictionaries/wwzwords1.txt', 'utf8').split('\n'),
+  );
+
+  it('counts the protocol words and their forms', () => {
+    for (const w of ['zapped', 'ZAPPING', 'NOSTRICH', 'SIGNERS', 'BUNKER', 'OUTBOXES', 'REPOSTED', 'BLOSSOM', 'RELAYED']) {
+      expect(isBonusWord(w), w).toBe(true);
+    }
+  });
+
+  it('colors every Nostr word purple and every Bitcoin word orange', () => {
+    for (const w of NOSTR_BONUS_WORDS) expect(bonusKind(w), w).toBe('nostr');
+    for (const w of BITCOIN_BONUS_WORDS) expect(bonusKind(w), w).toBe('bitcoin');
+  });
+
+  it('keeps the two lists apart and every bonus word playable', () => {
+    expect(BONUS_WORDS.size).toBe(BITCOIN_BONUS_WORDS.size + NOSTR_BONUS_WORDS.size);
+    for (const w of BONUS_WORDS) expect(dictionary.has(w), w).toBe(true);
+  });
+});

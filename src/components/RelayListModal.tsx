@@ -189,7 +189,7 @@ export function RelayListModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Relays">
+    <Modal open={open} onClose={onClose} title="Relays" expandKey="relays">
       {gameId && onRebroadcast && (
         <div className="relay-rebroadcast">
           <p className="relay-rebroadcast-hint">
