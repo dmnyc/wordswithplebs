@@ -141,7 +141,15 @@ export function GameRulesModal({ open, onClose, initialSection }: GameRulesModal
       >
         <div key={section.id} className={`rules-page rules-page--${direction}`}>
           <header className="rules-page-header">
-            <h3 className="rules-page-title">{section.title}</h3>
+            {index === 0 ? (
+              // The Basics tab already names the page, so the game's name heads it.
+              <h3 className="rules-page-title rules-brand">
+                <img src="/assets/wwz_logo_abbr_horiz.svg" alt="" className="rules-brand-logo" />
+                Words With Zaps
+              </h3>
+            ) : (
+              <h3 className="rules-page-title">{section.title}</h3>
+            )}
             <p className="rules-page-summary">{section.summary}</p>
           </header>
           <div className="rules-page-body">{section.body()}</div>

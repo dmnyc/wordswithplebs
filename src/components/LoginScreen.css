@@ -35,6 +35,13 @@
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
+/* The sign-up steps have more to read, so they get a wider card */
+@media (min-width: 600px) {
+    .login-card--wide {
+        max-width: 500px;
+    }
+}
+
 .login-logo {
     width: min(280px, 80%);
     margin: 0 auto 12px;
@@ -175,7 +182,7 @@
     line-height: 1.5;
     color: #7a7a7a;
     margin: 0 0 12px;
-    text-wrap: pretty;
+    text-wrap: balance;
 }
 
 .login-signer-tip a {
@@ -926,7 +933,7 @@
     font-size: 14px;
     line-height: 1.5;
     color: #b8b8b8;
-    text-wrap: pretty;
+    text-wrap: balance;
 }
 
 .login-intro-list {
@@ -937,6 +944,11 @@
     font-size: 13px;
     line-height: 1.5;
     color: #d4d4d4;
+}
+
+/* Even lines, so none ends in a lone word */
+.login-intro-list li {
+    text-wrap: balance;
 }
 
 .login-intro-list li + li {
@@ -952,7 +964,7 @@
     font-size: 12px;
     line-height: 1.45;
     color: #7a7a7a;
-    text-wrap: pretty;
+    text-wrap: balance;
 }
 
 .login-key-section .login-backup-caption {
