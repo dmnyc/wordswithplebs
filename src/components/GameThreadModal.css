@@ -133,23 +133,26 @@
 
 /* A post opened from a notification: a brief glow so it's easy to find. */
 .thread-post.focused {
+    /* Inside the edge: the scrolling list cuts off anything drawn past it. */
+    outline: 2px solid transparent;
+    outline-offset: -2px;
     animation: thread-post-focus 2.4s ease-out;
 }
 
 @keyframes thread-post-focus {
     0%,
     40% {
-        box-shadow: 0 0 0 2px var(--accent);
+        outline-color: var(--accent);
     }
     100% {
-        box-shadow: 0 0 0 2px transparent;
+        outline-color: transparent;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .thread-post.focused {
         animation: none;
-        box-shadow: 0 0 0 2px var(--accent);
+        outline-color: var(--accent);
     }
 }
 
