@@ -546,3 +546,26 @@
 .thread-zap-tray {
     margin-top: 6px;
 }
+
+/* Strangers' posts nspam takes for spam: collapsed at the bottom, never hidden. */
+.thread-spam-toggle {
+    display: block;
+    width: 100%;
+    padding: 14px 10px;
+    border: none;
+    background: none;
+    color: #8a8a8a;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.thread-spam-toggle:hover {
+    color: #bbb;
+}
+
+.thread-spam .thread-post {
+    opacity: 0.7;
+}

@@ -1,9 +1,10 @@
 /**
- * nspam, the reply-spam model, as a second opinion on strangers' game posts.
+ * nspam, the reply-spam model, as a second opinion on strangers' game posts,
+ * in the bell and in the game thread.
  *
  * Follows Sidecar: the model reads one author's replies (up to ten, newest
  * first) and scores how likely they are a reply-spam bot. It never hides
- * anything: a post it is sure of (NSPAM_LABEL or over) moves into the bell's
+ * anything: a post it is sure of (NSPAM_LABEL or over) moves into a
  * collapsed "likely spam" group. People you follow, your opponents and you
  * are never judged. With no model loaded, nothing is marked: fail open.
  *
@@ -82,23 +83,19 @@ export function noteOf(n: Notification): NspamNote | null {
 }
 
 /**
- * The ids of thread notifications the model takes for spam. Each author's
- * posts are scored together, newest first, as the model reads them.
- * `vouched` people (you, your follows, your opponents) are skipped.
+ * The ids of the notes the model takes for spam. Each author's notes are
+ * scored together, newest first, as the model reads them.
  */
-export function judgeSpam(
-  notifications: Notification[],
-  vouched: (pubkey: string, n: Notification) => boolean,
+export function judgeNotes(
+  notes: NspamNote[],
   api: NspamApi | null = _api,
   model: unknown = _model,
 ): Set<string> {
   const spam = new Set<string>();
   if (!api || !model) return spam;
   const byAuthor = new Map<string, NspamNote[]>();
-  for (const n of notifications) {
-    if (vouched(n.fromPubkey, n)) continue;
-    const note = noteOf(n);
-    if (!note || !api.scorable(note)) continue;
+  for (const note of notes) {
+    if (!api.scorable(note)) continue;
     const mine = byAuthor.get(note.pubkey) ?? [];
     mine.push(note);
     byAuthor.set(note.pubkey, mine);
@@ -114,4 +111,21 @@ export function judgeSpam(
     if (r && r.score >= NSPAM_LABEL) for (const note of mine) spam.add(note.id);
   }
   return spam;
+}
+
+/**
+ * The ids of thread notifications the model takes for spam.
+ * `vouched` people (you, your follows, your opponents) are skipped.
+ */
+export function judgeSpam(
+  notifications: Notification[],
+  vouched: (pubkey: string, n: Notification) => boolean,
+  api: NspamApi | null = _api,
+  model: unknown = _model,
+): Set<string> {
+  const notes = notifications
+    .filter((n) => !vouched(n.fromPubkey, n))
+    .map(noteOf)
+    .filter((note): note is NspamNote => note !== null);
+  return judgeNotes(notes, api, model);
 }
