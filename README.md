@@ -17,7 +17,7 @@ Each game is checked on your device and published to relays, and both players st
 
 ### Rules
 
-Words With Zaps has its own board and scoring. It isn't a Scrabble clone.
+Words With Zaps has its own board and scoring. It isn't a Scrabble clone. Like bitcoin, scoring is volatile on purpose, so expect bigger swings than in an ordinary crossword game.
 
 - **Board:** 15×15 with Double Letter (DL), Quadruple Letter (QL), and Double Word (DW) squares. There are no triple squares.
 - **Zap squares:** the four corners and the center are worth **+21** for each word that uses a newly placed tile on one. The first word must cover the center.
