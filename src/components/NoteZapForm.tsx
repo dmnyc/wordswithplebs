@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useWallet } from "../hooks/useWallet";
 import { recordZap } from "../stores/noteActionsStore";
+import AmountInput from "./AmountInput";
 
 // Sidecar's presets and limits.
 export const ZAP_PRESETS = [21, 100, 1000] as const;
@@ -81,17 +82,15 @@ export default function NoteZapForm({
       }}
     >
       <div className="note-zap-amounts">
-        <input
+        <AmountInput
           className="note-zap-amount"
-          type="number"
-          inputMode="numeric"
-          min={1}
+          maxLength={7}
           placeholder="Amount"
           aria-label="Amount in sats"
           value={amount}
           autoFocus
           disabled={sending}
-          onChange={(event) => setAmount(event.target.value)}
+          onValueChange={setAmount}
         />
         {ZAP_PRESETS.map((preset) => (
           <button

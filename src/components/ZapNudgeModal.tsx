@@ -23,6 +23,7 @@ import {
   getNoteActions,
   subscribeToNoteActions,
 } from "../stores/noteActionsStore";
+import AmountInput from "./AmountInput";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import { NotePreview, ShareToggle, savedTurnShareMode } from "./ShareControls";
 import type { ImageStatus } from "../utils/canvasReadback";
@@ -335,25 +336,14 @@ export function ZapNudgeModal({
                     </button>
                   ))}
                   {selectedAmount === "custom" ? (
-                    <input
+                    <AmountInput
                       ref={customInputRef}
                       className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
-                      // Text, not number: a number field changes its value on
-                      // mouse wheel, trackpad swipe and arrow keys, which made
-                      // it easy to zap a different amount by accident.
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      autoComplete="off"
                       placeholder="sats"
                       aria-label="Custom zap amount in sats"
                       value={customAmount}
                       disabled={isSubmitting}
-                      onChange={(event) =>
-                        setCustomAmount(
-                          event.target.value.replace(/[^\d]/g, "").slice(0, 6),
-                        )
-                      }
+                      onValueChange={setCustomAmount}
                       onBlur={() => {
                         if (customAmountValue > 0) {
                           setZapNudgeDefaultAmount(customAmountValue);
