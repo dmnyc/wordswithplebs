@@ -926,7 +926,9 @@ export async function fetchGameThreadPosts(
         lastEventId: last.id,
         lastAuthor: last.pubkey,
         lastCreatedAt: last.created_at,
-        postCount: Math.max(resolved.postCount, posts.length),
+        // The unread badge counts from this, and fetchGameThread only sees the
+        // players' posts. Counting strangers here would hide later moves.
+        postCount: Math.max(resolved.postCount, playerPosts.length),
         lastEventByAuthor,
       };
     } else if (lastEventByAuthor) {
