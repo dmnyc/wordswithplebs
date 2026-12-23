@@ -185,6 +185,29 @@
     display: none;
 }
 
+.wallet-add-second {
+    width: 100%;
+    margin-top: 10px;
+}
+
+.address-offer {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 16px;
+    margin: 0;
+    font-size: 13px;
+}
+
+.address-offer dt {
+    color: #8a8a8a;
+}
+
+.address-offer dd {
+    margin: 0;
+    color: #fff;
+    overflow-wrap: anywhere;
+}
+
 .wallet-active-badge {
     color: #68d391;
     font-size: 12px;
@@ -1751,28 +1774,6 @@
     border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.transaction-detail-block {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.transaction-message-label {
-    color: #7a7a7a;
-    font-size: 10px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.transaction-message-text {
-    color: #e6e6e6;
-    font-size: 12.5px;
-    line-height: 1.45;
-    word-break: break-word;
-    white-space: pre-wrap;
-}
-
 .transaction-detail-meta {
     display: flex;
     flex-wrap: wrap;
@@ -1781,6 +1782,64 @@
     font-size: 11px;
     word-break: break-word;
     overflow-wrap: anywhere;
+}
+
+.transaction-zap-message a {
+    color: #ffcc00;
+}
+
+.transaction-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.transaction-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+}
+
+.transaction-field-label {
+    flex-shrink: 0;
+    color: #8a8a8a;
+    font-size: 12px;
+}
+
+.transaction-field-copy {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 4px 0 4px 8px;
+    border: none;
+    background: none;
+    color: #d6d6d6;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.transaction-field-copy:hover {
+    color: #ffcc00;
+}
+
+.transaction-field-copy.copied {
+    color: #68d391;
+}
+
+.transaction-field-copy svg {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+}
+
+.transaction-field-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .transaction-detail-actions {
@@ -2832,7 +2891,7 @@
         line-height: 1;
     }
 
-    .wallet-item-actions .wallet-btn-small,
+    .wallet-item-actions .wallet-btn-small.danger,
     .ln-address-value .wallet-btn-small,
     .wallet-active-badge {
         width: 28px;
