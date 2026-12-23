@@ -761,6 +761,7 @@ function App() {
         relays={relayUrls}
         connectedRelays={connectedRelayUrls}
         gameId={gameSession?.gameId}
+        opponentPubkey={gameSession?.opponentPubkey}
         onRebroadcast={rebroadcastGame}
         onToast={showToast}
         onClose={handleCloseRelayList}

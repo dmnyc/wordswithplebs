@@ -20,6 +20,8 @@ vi.mock("../../src/nostr/client", () => ({
   signWithTimeout: vi.fn(async () => {}),
   subscribeToEvents: vi.fn(),
   getDiscoveryRelayUrls: vi.fn(async () => ["wss://relay.example"]),
+  normalizeRelayUrl: (url: string) => url,
+  prefetchUserRelays: vi.fn(async () => {}),
   mergeRelayUrls: (...lists: string[][]) => lists.flat(),
   fetchUserRelays: vi.fn(async () => ({ read: [], write: [], all: [] })),
 }));

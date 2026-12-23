@@ -6,6 +6,7 @@ import { TILE_DISTRIBUTION, RACK_SIZE } from "../engine/constants";
 import { NostrSync } from "../nostr/NostrSync";
 import { getCurrentUser } from "../nostr/client";
 import {
+  loadCachedGames,
   optimisticMovePlayed,
   optimisticGameStatusUpdated,
 } from "../nostr/games";
@@ -18,6 +19,10 @@ const TOTAL_TILES_IN_BAG = Object.values(TILE_DISTRIBUTION).reduce(
   (sum, count) => sum + count,
   0,
 );
+
+// Every tenth backup poll (about every 5 minutes) looks on every relay we know,
+// not just the game's own.
+const WIDE_POLL_EVERY = 10;
 
 export interface UseGameReturn {
   gameState: GameState | null;
@@ -237,13 +242,27 @@ export function useGame(): UseGameReturn {
         gameIdRef.current = gameId;
 
         // Fetch the game state and this player's rack at the same time.
-        const [latest, firstRack] = await Promise.all([
+        const [found, firstRack] = await Promise.all([
           sync.fetchLatestGameState(),
           sync.fetchPlayerRack().catch(() => null),
         ]);
         if (!isCurrent()) return;
+        let latest = found;
         if (!latest) {
           throw new Error("Game not found");
+        }
+        // The lobby looks on more relays. If it has seen a later turn, find it.
+        const lobbyTurn = loadCachedGames(myPubkey).find(
+          (g) => g.gameId === gameId,
+        )?.turnIndex;
+        if (lobbyTurn != null && lobbyTurn > latest.state.turn.index) {
+          const wider = await sync
+            .fetchLatestGameState({ wide: true })
+            .catch(() => null);
+          if (!isCurrent()) return;
+          if (wider && wider.state.turn.index > latest.state.turn.index) {
+            latest = wider;
+          }
         }
 
         let rackData = firstRack;
@@ -274,7 +293,9 @@ export function useGame(): UseGameReturn {
           // Look for the rack once more before drawing, so a player returning on
           // another device doesn't draw a second rack.
           await new Promise((resolve) => setTimeout(resolve, 1000));
-          rackData = await sync.fetchPlayerRack().catch(() => null);
+          rackData = await sync
+            .fetchPlayerRack({ wide: true })
+            .catch(() => null);
           if (!isCurrent()) return;
           rack = rackData?.rack || [];
         }
@@ -311,12 +332,11 @@ export function useGame(): UseGameReturn {
           { heartbeatMs: 45000 },
         );
 
-        // Set up polling as backup (every 30 seconds, skipped while the tab is hidden)
-        if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = setInterval(async () => {
-          if (!syncRef.current || document.hidden) return;
+        const checkForNewer = async (wide: boolean) => {
+          if (syncRef.current !== sync || document.hidden) return;
           try {
-            const polled = await syncRef.current.fetchLatestGameState();
+            const polled = await sync.fetchLatestGameState({ wide });
+            if (syncRef.current !== sync) return;
             const currentEventId = lastEventIdRef.current;
             const currentState = gameStateRef.current;
             if (!polled || polled.event.id === currentEventId) return;
@@ -345,14 +365,32 @@ export function useGame(): UseGameReturn {
             setLastEventId(polled.event.id);
 
             // Also refresh the rack
-            const refreshedRack = await syncRef.current.fetchPlayerRack();
-            if (refreshedRack?.rack) {
+            const refreshedRack = await sync.fetchPlayerRack({ wide });
+            if (syncRef.current === sync && refreshedRack?.rack) {
               setPlayerRack(refreshedRack.rack);
             }
           } catch (err) {
             console.warn("Polling error:", err);
           }
+        };
+
+        // Backup polling (every 30 seconds, skipped while the tab is hidden)
+        if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+        let polls = 0;
+        pollIntervalRef.current = setInterval(() => {
+          polls += 1;
+          void checkForNewer(polls % WIDE_POLL_EVERY === 0);
         }, 30000);
+
+        // The game is on screen; now make sure no other relay has a later move
+        // or a newer rack.
+        void checkForNewer(true);
+        void sync
+          .fetchPlayerRack({ wide: true, newerOnly: true })
+          .then((newer) => {
+            if (syncRef.current === sync && newer?.rack) setPlayerRack(newer.rack);
+          })
+          .catch(() => {});
       } catch (err) {
         if (!isCurrent()) return;
         const message =

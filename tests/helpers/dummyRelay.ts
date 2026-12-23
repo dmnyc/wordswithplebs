@@ -160,6 +160,10 @@ export class DummyNostrRelay {
   public url = "";
   /** Artificial delay before answering a REQ (simulates a slow relay). */
   public reqDelayMs = 0;
+  /** Refuse every event with this reason (simulates a paid relay). */
+  public refuseWith: string | null = null;
+  /** How many events were sent here, accepted or not. */
+  public receivedEvents = 0;
 
   private handleMessage(socket: NodeSocket, raw: string): void {
     let parsed: unknown;
@@ -175,6 +179,15 @@ export class DummyNostrRelay {
     if (type === "EVENT") {
       const event = rest[0] as StoredRelayEvent;
       if (!event || typeof event.id !== "string") return;
+
+      this.receivedEvents += 1;
+      if (this.refuseWith) {
+        sendWsText(
+          socket,
+          JSON.stringify(["OK", event.id, false, this.refuseWith]),
+        );
+        return;
+      }
 
       const valid = verifyEvent(event as VerifiedEvent);
       if (!valid) {
@@ -419,6 +432,7 @@ export class DummyNostrRelay {
   clear(): void {
     this.events = [];
     this.receivedRequests = [];
+    this.receivedEvents = 0;
   }
 
   async close(): Promise<void> {
