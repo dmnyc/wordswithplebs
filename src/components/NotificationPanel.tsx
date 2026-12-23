@@ -237,8 +237,8 @@ export default function NotificationPanel({
     return p?.displayName || p?.name || shortKey(pubkey);
   };
 
-  const openGame = (gameId: string, pubkey: string, options?: OpenGameOptions) => {
-    onOpenGame?.(gameId, pubkey, options);
+  const openGame = (gameId: string, options?: OpenGameOptions) => {
+    onOpenGame?.(gameId, options);
     onClose();
   };
 
@@ -249,7 +249,7 @@ export default function NotificationPanel({
     const target = event.target as HTMLElement;
     if (target.closest("a, button, video, audio, input, textarea")) return;
     if (window.getSelection()?.toString()) return;
-    openGame(n.gameId, n.fromPubkey, { threadPostId: n.eventId });
+    openGame(n.gameId, { threadPostId: n.eventId });
   };
 
   const toggleExpanded = (pubkey: string) =>
@@ -287,7 +287,7 @@ export default function NotificationPanel({
           linkify={linkify}
           showMedia={linkify}
           blur={author !== myPubkey && !follows?.has(author)}
-          onOpenGame={onOpenGame ? (gameId) => openGame(gameId, author) : undefined}
+          onOpenGame={onOpenGame ? (gameId) => openGame(gameId) : undefined}
           resolveName={nameOf}
         />
       ) : (
@@ -302,7 +302,7 @@ export default function NotificationPanel({
       ),
     );
 
-  const renderGameRow = (gameId: string, opponentPubkey: string, interactive: boolean) => {
+  const renderGameRow = (gameId: string, interactive: boolean) => {
     const info = getNotificationGameHeaderInfo(gamesById.get(gameId), gameId, myPubkey);
     const hasScore = info.myScore !== null && info.opponentScore !== null;
     const detailText = info.lastMoveText ?? info.updatedText;
@@ -348,7 +348,7 @@ export default function NotificationPanel({
           type="button"
           className="notification-group-game interactive"
           aria-label={labelParts.join(", ")}
-          onClick={() => openGame(gameId, opponentPubkey)}
+          onClick={() => openGame(gameId)}
         >
           {content}
         </button>
@@ -416,7 +416,7 @@ export default function NotificationPanel({
                   className="notification-item-game-tag interactive"
                   title={itemGameTitle}
                   aria-label={`Open ${itemGameTitle ?? itemGameLabel}`}
-                  onClick={() => openGame(itemGame.gameId, n.fromPubkey)}
+                  onClick={() => openGame(itemGame.gameId)}
                 >
                   {itemGameLabel}
                 </button>
@@ -483,7 +483,7 @@ export default function NotificationPanel({
                 className="notification-action icon open-thread"
                 aria-label="Open in the game thread"
                 title="Open in the game thread"
-                onClick={() => openGame(n.gameId!, n.fromPubkey, { threadPostId: n.eventId })}
+                onClick={() => openGame(n.gameId!, { threadPostId: n.eventId })}
               >
                 <TbMessages />
               </button>
@@ -578,7 +578,7 @@ export default function NotificationPanel({
               <button
                 type="button"
                 className="notification-open-game"
-                onClick={() => openGame(singleGameId, g.pubkey)}
+                onClick={() => openGame(singleGameId)}
               >
                 Open game
               </button>
@@ -586,7 +586,7 @@ export default function NotificationPanel({
           </div>
           {g.gameIds.length > 0 && (
             <div className="notification-group-games">
-              {g.gameIds.map((id) => renderGameRow(id, g.pubkey, hasMultipleGames))}
+              {g.gameIds.map((id) => renderGameRow(id, hasMultipleGames))}
             </div>
           )}
         </header>

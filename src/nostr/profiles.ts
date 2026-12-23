@@ -1,10 +1,12 @@
 import { secureImageUrl } from "../utils/secureUrl";
 import { nip19, verifyEvent, type Event as NostrEvent } from "nostr-tools";
-import type { NostrProfile } from "../types/nostr";
+import { DEFAULT_RELAYS, METADATA_RELAYS, type NostrProfile } from "../types/nostr";
 import {
   fetchEvents,
   getCurrentUser,
   getNDK,
+  getRelayUrls,
+  mergeRelayUrls,
   createEvent,
   publishEvent,
 } from "./client";
@@ -454,6 +456,8 @@ export function normalizePubkey(input: string): string | null {
 
 // Per-pubkey profile cache with 5-minute TTL
 const PROFILE_SINGLE_CACHE_TTL_MS = 5 * 60_000;
+/** "Not found" is often a slow relay, so ask again sooner. */
+const PROFILE_MISSING_CACHE_TTL_MS = 30_000;
 const profileCache = new Map<
   string,
   { profile: NostrProfile | null; fetchedAt: number }
@@ -469,11 +473,42 @@ export function getCachedProfile(pubkey: string): NostrProfile | null {
   return profileCache.get(pubkey)?.profile ?? null;
 }
 
+/**
+ * The newest kind 0 for `pubkey` from your relays, the defaults and the
+ * profile directories, waiting for the slower ones. Many people's profiles
+ * aren't on the big relays at all, and a normal fetch stops once about half
+ * the relays have answered.
+ */
+async function fetchNewestProfileEvent(pubkey: string, graceMs: number) {
+  const events = await fetchEvents(
+    { kinds: [PROFILE_KIND], authors: [pubkey] },
+    {
+      relayUrls: mergeRelayUrls(METADATA_RELAYS, getRelayUrls(), DEFAULT_RELAYS),
+      waitForAllRelays: true,
+      graceAfterFirstAnswerMs: graceMs,
+      relayReadyWaitMs: 1500,
+    },
+  );
+  return events.reduce<(typeof events)[number] | null>(
+    (best, ev) => (!best || (ev.created_at || 0) > (best.created_at || 0) ? ev : best),
+    null,
+  );
+}
+
+/** Longer wait before editing a profile: missing it would overwrite it. */
+const EDIT_GRACE_MS = 3000;
+const SHOW_GRACE_MS = 1500;
+
 export async function fetchProfile(
   pubkey: string,
+  options: {
+    /** Skip the cache, e.g. before paying their Lightning address. */
+    fresh?: boolean;
+  } = {},
 ): Promise<NostrProfile | null> {
   const cached = profileCache.get(pubkey);
-  if (cached && Date.now() - cached.fetchedAt < PROFILE_SINGLE_CACHE_TTL_MS) {
+  const ttl = cached?.profile ? PROFILE_SINGLE_CACHE_TTL_MS : PROFILE_MISSING_CACHE_TTL_MS;
+  if (cached && !options.fresh && Date.now() - cached.fetchedAt < ttl) {
     return cached.profile;
   }
 
@@ -499,18 +534,11 @@ export async function fetchProfile(
     // NDK fetch failed or timed out — fall through to direct relay query
   }
 
-  // Fallback: query relays directly for Kind 0
+  // Fallback: ask the profile directories and slower relays too
   try {
-    const events = await fetchEvents({
-      kinds: [PROFILE_KIND],
-      authors: [pubkey],
-      limit: 5,
-    });
-    if (events.length > 0) {
-      const sorted = events.sort(
-        (a, b) => (b.created_at || 0) - (a.created_at || 0),
-      );
-      const profile = parseProfile(pubkey, sorted[0].content);
+    const latest = await fetchNewestProfileEvent(pubkey, SHOW_GRACE_MS);
+    if (latest) {
+      const profile = parseProfile(pubkey, latest.content);
       profileCache.set(pubkey, { profile, fetchedAt: Date.now() });
       return profile;
     }
@@ -548,18 +576,8 @@ function ndkProfileToNostrProfile(
 export async function fetchProfileMetadata(
   pubkey: string,
 ): Promise<Record<string, unknown> | null> {
-  const events = await fetchEvents({
-    kinds: [PROFILE_KIND],
-    authors: [pubkey],
-    limit: 5,
-  });
-
-  if (events.length === 0) return null;
-
-  const sorted = events.sort(
-    (a, b) => (b.created_at || 0) - (a.created_at || 0),
-  );
-  const latest = sorted[0];
+  const latest = await fetchNewestProfileEvent(pubkey, EDIT_GRACE_MS);
+  if (!latest) return null;
 
   try {
     return JSON.parse(latest.content) as Record<string, unknown>;
@@ -581,19 +599,11 @@ export async function updateProfileLightningAddress(
   }
 
   // Fetch the existing profile to preserve all other fields
-  const events = await fetchEvents({
-    kinds: [PROFILE_KIND],
-    authors: [currentUser.pubkey],
-    limit: 5,
-  });
+  const latest = await fetchNewestProfileEvent(currentUser.pubkey, EDIT_GRACE_MS);
 
   let existingMetadata: Record<string, unknown> = {};
 
-  if (events.length > 0) {
-    const sorted = events.sort(
-      (a, b) => (b.created_at || 0) - (a.created_at || 0),
-    );
-    const latest = sorted[0];
+  if (latest) {
     try {
       existingMetadata = JSON.parse(latest.content) as Record<string, unknown>;
     } catch {
@@ -648,19 +658,11 @@ export async function updateProfile(updates: ProfileUpdates): Promise<void> {
   }
 
   // Fetch the existing profile to preserve all other fields
-  const events = await fetchEvents({
-    kinds: [PROFILE_KIND],
-    authors: [currentUser.pubkey],
-    limit: 5,
-  });
+  const latest = await fetchNewestProfileEvent(currentUser.pubkey, EDIT_GRACE_MS);
 
   let existingMetadata: Record<string, unknown> = {};
 
-  if (events.length > 0) {
-    const sorted = events.sort(
-      (a, b) => (b.created_at || 0) - (a.created_at || 0),
-    );
-    const latest = sorted[0];
+  if (latest) {
     try {
       existingMetadata = JSON.parse(latest.content) as Record<string, unknown>;
     } catch {

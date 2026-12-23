@@ -23,6 +23,7 @@ import {
   buildThreadReplyZapComment,
   formatTurnZapComment,
 } from "../utils/turnShareText";
+import AmountInput from "./AmountInput";
 import Modal from "./Modal";
 import {
   NotePreview,
@@ -261,16 +262,13 @@ export function NudgeModal({
                 </button>
               ))}
               {selectedAmount === "custom" ? (
-                <input
+                <AmountInput
                   ref={customInputRef}
                   className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
                   placeholder="sats"
                   aria-label="Custom zap amount in sats"
                   value={customAmount}
-                  onChange={(e) => setCustomAmount(e.target.value.slice(0, 6))}
+                  onValueChange={setCustomAmount}
                   disabled={isSubmitting}
                 />
               ) : (

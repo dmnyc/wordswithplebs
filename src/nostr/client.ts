@@ -1398,16 +1398,6 @@ export function disconnect(): void {
 }
 
 /**
- * Fetch a user's profile by pubkey
- */
-export async function fetchUserProfile(pubkey: string): Promise<NDKUser> {
-  const ndk = getNDK();
-  const user = ndk.getUser({ pubkey });
-  await user.fetchProfile();
-  return user;
-}
-
-/**
  * Subscribe to events matching a filter.
  * Optionally accepts explicit relayUrls so subscriptions also reach opponent/NIP-65 relays.
  */

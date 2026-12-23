@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import AmountInput from "./AmountInput";
 import "./CreatorZapPanel.css";
 
 const CREATOR_LIGHTNING_ADDRESS = "daniel@breez.tips";
@@ -74,16 +75,12 @@ export function CreatorZapPanel({
       <p className="creator-hint">Scan the code to zap from another wallet.</p>
 
       <div className="creator-zap-inline">
-        <input
+        <AmountInput
           className="creator-zap-input"
-          type="number"
-          min={1}
-          maxLength={6}
           placeholder="sats"
+          aria-label="Zap amount in sats"
           value={customAmount}
-          onChange={(event) => {
-            setCustomAmount(event.target.value.slice(0, 6));
-          }}
+          onValueChange={setCustomAmount}
         />
         <button
           className="creator-zap-btn"

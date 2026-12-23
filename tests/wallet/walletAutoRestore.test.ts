@@ -91,7 +91,6 @@ vi.mock("../../src/nostr/client", () => ({
   getCurrentUser: () =>
     mockState.currentPubkey ? { pubkey: mockState.currentPubkey } : null,
   ensureNDK: vi.fn(async () => ({})),
-  fetchUserProfile: vi.fn(),
   createEvent: vi.fn(),
   getNDK: vi.fn(),
 }));
