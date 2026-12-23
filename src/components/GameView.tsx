@@ -744,6 +744,16 @@ export function GameView({
     }
   }, [playerRack, localRack, gameEnded]);
 
+  const achievementSeenKey = `wwz_achievement_seen_${gameId}_${myPubkey}`;
+  const markAchievementSeen = useCallback(() => {
+    if (lastAchievementTurnRef.current === null) return;
+    try {
+      localStorage.setItem(achievementSeenKey, String(lastAchievementTurnRef.current));
+    } catch {
+      // It may be offered again next time.
+    }
+  }, [achievementSeenKey]);
+
   // Detect opponent's achievement when our turn begins
   useEffect(() => {
     if (isPractice || !gameState || !isMyTurn) return;
@@ -753,6 +763,8 @@ export function GameView({
     lastAchievementTurnRef.current = currentTurnIndex;
 
     if (currentTurnIndex === 0) return;
+    // Already zapped or skipped; don't ask again when the game is reopened.
+    if (localStorage.getItem(achievementSeenKey) === String(currentTurnIndex)) return;
 
     const history = gameState.scoring.history;
     const lastMove = history[history.length - 1];
@@ -773,7 +785,12 @@ export function GameView({
         setPendingAchievement(achievement);
       }
     }
-  }, [isPractice, gameState, isMyTurn, myPubkey]);
+  }, [isPractice, gameState, isMyTurn, myPubkey, achievementSeenKey]);
+
+  const closeAchievement = useCallback(() => {
+    setPendingAchievement(null);
+    markAchievementSeen();
+  }, [markAchievementSeen]);
 
   // Load game on mount / when gameId or opponentPubkey changes
   useEffect(() => {
@@ -1783,17 +1800,17 @@ export function GameView({
   }, [gameState, myPubkey, gameEndStats, gameId, onToast]);
 
   const handleAchievementZap = useCallback(
-    (amount: number, message: string) => {
-      if (!isWalletConnected || !opponentPubkey || !pendingAchievement) return;
-      // Close modal immediately, send zap in background
-      setPendingAchievement(null);
+    (amount: number, message: string): Promise<boolean> => {
+      if (!isWalletConnected || !opponentPubkey) return Promise.resolve(false);
+      // The window shows progress and closes itself; closing it early doesn't
+      // stop the zap.
       const opponentThreadEventId = getFreshOpponentZapTarget({
         thread: gameThread,
         opponentPubkey,
         myPubkey,
         alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
       });
-      zapUser({
+      return zapUser({
         recipientPubkey: opponentPubkey,
         amountSats: amount,
         gameId,
@@ -1807,10 +1824,12 @@ export function GameView({
           }
           triggerZapAnimation();
           onToast?.(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
+          return true;
         })
         .catch((err) => {
           const msg = err instanceof Error ? err.message : "Zap failed";
           onToast?.(`Zap failed: ${msg}`, "error");
+          return false;
         });
     },
     [
@@ -1821,7 +1840,6 @@ export function GameView({
       myPubkey,
       onToast,
       opponentPubkey,
-      pendingAchievement,
       triggerZapAnimation,
       isWalletConnected,
       zapUser,
@@ -2632,7 +2650,7 @@ export function GameView({
           opponentName={opponentLabel}
           walletConnected={isWalletConnected}
           onZap={handleAchievementZap}
-          onClose={() => setPendingAchievement(null)}
+          onClose={closeAchievement}
           onOpenWalletSettings={onOpenWalletSettings}
         />
       )}

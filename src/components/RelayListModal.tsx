@@ -5,6 +5,7 @@ import {
   normalizeRelayUrl,
   publishNip65RelayList,
 } from "../nostr/client";
+import { getGameRelays } from "../nostr/gameRelays";
 import {
   STARTER_MAX,
   STARTER_MIN,
@@ -20,6 +21,8 @@ interface RelayListModalProps {
   relays: string[];
   connectedRelays?: string[];
   gameId?: string;
+  /** The other player in the open game. */
+  opponentPubkey?: string;
   onRebroadcast?: (gameId: string) => Promise<number>;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onClose: () => void;
@@ -31,6 +34,7 @@ export function RelayListModal({
   relays,
   connectedRelays = [],
   gameId,
+  opponentPubkey,
   onRebroadcast,
   onToast,
   onClose,
@@ -111,7 +115,24 @@ export function RelayListModal({
     };
   }, [open, pubkey]);
 
-  const sortedRelays = [...relays].sort();
+  // The few relays the open game is played on.
+  const [gameRelays, setGameRelays] = useState<string[]>([]);
+  useEffect(() => {
+    setGameRelays([]);
+    if (!open || !gameId || !pubkey || !opponentPubkey) return;
+    let canceled = false;
+    void getGameRelays([pubkey, opponentPubkey]).then((urls) => {
+      if (!canceled) setGameRelays(urls);
+    });
+    return () => {
+      canceled = true;
+    };
+  }, [open, gameId, pubkey, opponentPubkey]);
+
+  const gameRelaySet = new Set(gameRelays.map(normalizeRelayUrl));
+  const otherRelays = [...relays]
+    .filter((relay) => !gameRelaySet.has(normalizeRelayUrl(relay)))
+    .sort();
   const connectedSet = new Set(connectedRelays.map(normalizeRelayUrl));
   const nip65ReadSet = useMemo(
     () =>
@@ -187,6 +208,41 @@ export function RelayListModal({
       setIsRebroadcasting(false);
     }
   };
+
+  const renderRelays = (urls: string[]) => (
+    <ul className="relay-list">
+      {urls.map((relay) => {
+        const normalized = normalizeRelayUrl(relay);
+        const isConnected = connectedSet.has(normalized);
+        const inRead = nip65ReadSet.has(normalized);
+        const inWrite = nip65WriteSet.has(normalized);
+        const nip65Badge =
+          inRead && inWrite
+            ? "NIP-65"
+            : inRead
+              ? "NIP-65 read"
+              : inWrite
+                ? "NIP-65 write"
+                : null;
+        return (
+          <li
+            key={relay}
+            className={`relay-list-item ${isConnected ? "active" : "inactive"}`}
+          >
+            <span
+              className="relay-status-dot"
+              aria-label={isConnected ? "Active relay" : "Inactive relay"}
+              title={isConnected ? "Active" : "Inactive"}
+            />
+            <span className="relay-url">{relay}</span>
+            {nip65Badge && (
+              <span className="relay-nip65-badge">{nip65Badge}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <Modal open={open} onClose={onClose} title="Relays" expandKey="relays">
@@ -315,45 +371,35 @@ export function RelayListModal({
         </div>
       )}
 
-      <div className="relay-list-summary">
-        {sortedRelays.length} relay{sortedRelays.length === 1 ? "" : "s"} in
-        pool
-      </div>
-      {sortedRelays.length === 0 ? (
-        <div className="relay-list-empty">No relays connected.</div>
+      {gameRelays.length > 0 ? (
+        <>
+          <div className="relay-list-summary">
+            This game: {gameRelays.length} relays
+          </div>
+          {renderRelays(gameRelays)}
+          {otherRelays.length > 0 && (
+            <details className="relay-others">
+              <summary>Other connections ({otherRelays.length})</summary>
+              <p className="relay-others-hint">
+                Used for your lobby, profiles, zaps, and finding games that
+                aren&apos;t on the relays above.
+              </p>
+              {renderRelays(otherRelays)}
+            </details>
+          )}
+        </>
       ) : (
-        <ul className="relay-list">
-          {sortedRelays.map((relay) => {
-            const normalized = normalizeRelayUrl(relay);
-            const isConnected = connectedSet.has(normalized);
-            const inRead = nip65ReadSet.has(normalized);
-            const inWrite = nip65WriteSet.has(normalized);
-            const nip65Badge =
-              inRead && inWrite
-                ? "NIP-65"
-                : inRead
-                  ? "NIP-65 read"
-                  : inWrite
-                    ? "NIP-65 write"
-                    : null;
-            return (
-              <li
-                key={relay}
-                className={`relay-list-item ${isConnected ? "active" : "inactive"}`}
-              >
-                <span
-                  className="relay-status-dot"
-                  aria-label={isConnected ? "Active relay" : "Inactive relay"}
-                  title={isConnected ? "Active" : "Inactive"}
-                />
-                <span className="relay-url">{relay}</span>
-                {nip65Badge && (
-                  <span className="relay-nip65-badge">{nip65Badge}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <div className="relay-list-summary">
+            {otherRelays.length} relay{otherRelays.length === 1 ? "" : "s"} in
+            pool
+          </div>
+          {otherRelays.length === 0 ? (
+            <div className="relay-list-empty">No relays connected.</div>
+          ) : (
+            renderRelays(otherRelays)
+          )}
+        </>
       )}
     </Modal>
   );

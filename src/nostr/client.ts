@@ -1644,6 +1644,8 @@ function publishUntilFirstAck(
   event: NDKEvent,
   relaySet: NDKRelaySet,
   timeoutMs: number,
+  /** Called once every relay has answered or timed out, if any accepted. */
+  onAllAnswered?: (accepted: Set<NDKRelay>) => void,
 ): Promise<Set<NDKRelay>> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -1658,6 +1660,7 @@ function publishUntilFirstAck(
       .publish(relaySet, timeoutMs)
       .then((relays) => {
         event.off("relay:published", onAck);
+        if (relays.size > 0) onAllAnswered?.(relays);
         if (settled) return;
         settled = true;
         resolve(relays);
@@ -1716,11 +1719,18 @@ export async function signWithTimeout(
   );
 }
 
+/** Fewer copies than this on a short relay list, and the wide set gets one too. */
+const MIN_COPIES = 2;
+
 /**
  * Publish an event to relays with confirmation and retry.
  * Always targets pool relays + DEFAULT_RELAYS + any additionalRelays (e.g. opponent's
  * NIP-65 inbox relays). Returns once any relay acknowledges; gives relays 5s
  * before retrying.
+ *
+ * With `onlyRelays`, the event goes to just those relays. If none of them take
+ * it, the retries go to the usual wide set; if only one does, the wide set gets
+ * a copy in the background, so nothing important rests on a single relay.
  */
 export async function publishEvent(
   event: NDKEvent,
@@ -1729,6 +1739,9 @@ export async function publishEvent(
     retryDelayMs?: number;
     timeoutMs?: number;
     additionalRelays?: string[];
+    onlyRelays?: string[];
+    /** Called with each relay's reason when it doesn't take the event. */
+    onRelayFailure?: (url: string, reason: string) => void;
     signer?: NDKSigner;
   } = {},
 ): Promise<Set<NDKRelay>> {
@@ -1737,6 +1750,8 @@ export async function publishEvent(
     retryDelayMs = 1500,
     timeoutMs = 5000,
     additionalRelays,
+    onlyRelays,
+    onRelayFailure,
     signer,
   } = options;
   const ndk = await ensureNDK();
@@ -1744,14 +1759,33 @@ export async function publishEvent(
   // Callers may sign ahead (to learn the id early); don't ask the signer twice.
   if (!event.sig) await signWithTimeout(event, signer);
 
-  // Always include pool relays, DEFAULT_RELAYS, and any additionalRelays
-  const poolRelayUrls = Array.from(ndk.pool.relays.values()).map((r) => r.url);
-  const allRelayUrls = mergeRelayUrls(
-    poolRelayUrls,
-    DEFAULT_RELAYS,
-    additionalRelays,
-  );
-  const relaySet = NDKRelaySet.fromRelayUrls(limitRelayUrls(allRelayUrls), ndk, true);
+  // The wide set: pool relays, DEFAULT_RELAYS, and any additionalRelays
+  const wideRelaySet = () => {
+    const poolRelayUrls = Array.from(ndk.pool.relays.values()).map((r) => r.url);
+    const allRelayUrls = mergeRelayUrls(
+      poolRelayUrls,
+      DEFAULT_RELAYS,
+      onlyRelays,
+      additionalRelays,
+    );
+    return NDKRelaySet.fromRelayUrls(limitRelayUrls(allRelayUrls), ndk, true);
+  };
+  const short = Boolean(onlyRelays && onlyRelays.length > 0);
+  let relaySet = short
+    ? NDKRelaySet.fromRelayUrls(limitRelayUrls(onlyRelays ?? []), ndk, true)
+    : wideRelaySet();
+
+  if (onRelayFailure) {
+    event.on("relay:publish:failed", (relay: NDKRelay, err: unknown) => {
+      onRelayFailure(relay.url, err instanceof Error ? err.message : String(err));
+    });
+  }
+  const topUp = (accepted: Set<NDKRelay>) => {
+    if (accepted.size >= MIN_COPIES) return;
+    event.publish(wideRelaySet(), timeoutMs).catch(() => {
+      // The first relay still has it.
+    });
+  };
 
   // No readiness wait: NDK's per-relay publish already waits (within the
   // timeout) for relays that are still connecting.
@@ -1763,10 +1797,16 @@ export async function publishEvent(
         `[publish] retry ${attempt}/${maxRetries} for event ${event.id}`,
       );
       await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      if (short && attempt === 1) relaySet = wideRelaySet();
     }
 
     try {
-      const relays = await publishUntilFirstAck(event, relaySet, timeoutMs);
+      const relays = await publishUntilFirstAck(
+        event,
+        relaySet,
+        timeoutMs,
+        short && attempt === 0 ? topUp : undefined,
+      );
       if (relays.size > 0) {
         if (attempt > 0) {
           console.log(

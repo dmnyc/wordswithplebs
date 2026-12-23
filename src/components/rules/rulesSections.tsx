@@ -53,8 +53,8 @@ export const RULES_SECTIONS: RulesSection[] = [
             row or column.
           </li>
           <li>
-            <strong>Connect to the board.</strong> Your tiles must touch tiles already played, and every word
-            they form must be valid.
+            <strong>Connect to the board.</strong> The first word covers the glowing center bolt. After that,
+            your tiles must touch tiles already played, and every word they form must be valid.
           </li>
           <li>
             <strong>Play your move.</strong> Every new word you made scores, and your rack refills from the
@@ -62,9 +62,12 @@ export const RULES_SECTIONS: RulesSection[] = [
           </li>
         </ol>
         <div className="rules-callout">
-          <span className="rules-callout-icon" aria-hidden="true">⚡</span>
+          <span className="rules-callout-icon">
+            <img src="/assets/volatility.svg" alt="" aria-hidden="true" width={20} height={20} />
+          </span>
           <p>
-            The first word must cover the <strong>center bolt</strong>, the glowing yellow square.
+            <strong>Like bitcoin, scoring is volatile on purpose.</strong> Expect bigger swings than in an
+            ordinary crossword game.
           </p>
         </div>
       </>

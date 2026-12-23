@@ -5,6 +5,8 @@ import "./ImageLightbox.css";
 
 interface ImageLightboxProps {
   url: string;
+  /** The image's description, shown under it. */
+  alt?: string;
   onClose: () => void;
 }
 
@@ -13,7 +15,7 @@ interface ImageLightboxProps {
  * (the nav's backdrop-filter traps fixed children) and marked as an overlay
  * so the bell doesn't treat clicks in it as clicks outside.
  */
-export default function ImageLightbox({ url, onClose }: ImageLightboxProps) {
+export default function ImageLightbox({ url, alt, onClose }: ImageLightboxProps) {
   useBodyScrollLock(true);
 
   useEffect(() => {
@@ -39,7 +41,8 @@ export default function ImageLightbox({ url, onClose }: ImageLightboxProps) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <img src={url} alt="" referrerPolicy="no-referrer" onClick={onClose} />
+      <img src={url} alt={alt ?? ""} referrerPolicy="no-referrer" onClick={onClose} />
+      {alt && <p className="image-lightbox-alt">{alt}</p>}
       <div className="image-lightbox-bar">
         <a href={url} target="_blank" rel="noopener noreferrer">
           Open original

@@ -114,7 +114,7 @@ export function imetaTag(media: MediaAttachment): string[] {
     `size ${media.size}`,
     `dim ${media.dim}`,
     ...(media.blurhash ? [`blurhash ${media.blurhash}`] : []),
-    `alt ${media.alt}`,
+    ...(media.alt ? [`alt ${media.alt}`] : []),
   ];
 }
 

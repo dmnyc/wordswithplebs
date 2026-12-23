@@ -108,3 +108,19 @@ export function trimAroundBlocks(
 export function isBlockLink(url: string): boolean {
   return mediaKind(url) !== null || gameIdOfLink(url) !== null;
 }
+
+const ALT_LIMIT = 2000;
+
+/** Image descriptions by link, from a note's NIP-92 `imeta` tags. */
+export function imageAlts(tags: string[][]): Map<string, string> {
+  const alts = new Map<string, string>();
+  for (const tag of tags) {
+    if (tag[0] !== "imeta") continue;
+    const field = (name: string) =>
+      tag.find((v, i) => i > 0 && v.startsWith(`${name} `))?.slice(name.length + 1).trim();
+    const url = field("url");
+    const alt = field("alt");
+    if (url && alt) alts.set(url, alt.slice(0, ALT_LIMIT));
+  }
+  return alts;
+}

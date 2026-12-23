@@ -133,23 +133,26 @@
 
 /* A post opened from a notification: a brief glow so it's easy to find. */
 .thread-post.focused {
+    /* Inside the edge: the scrolling list cuts off anything drawn past it. */
+    outline: 2px solid transparent;
+    outline-offset: -2px;
     animation: thread-post-focus 2.4s ease-out;
 }
 
 @keyframes thread-post-focus {
     0%,
     40% {
-        box-shadow: 0 0 0 2px var(--accent);
+        outline-color: var(--accent);
     }
     100% {
-        box-shadow: 0 0 0 2px transparent;
+        outline-color: transparent;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .thread-post.focused {
         animation: none;
-        box-shadow: 0 0 0 2px var(--accent);
+        outline-color: var(--accent);
     }
 }
 
@@ -212,6 +215,49 @@
     font-size: 11px;
     color: var(--text-muted);
     flex: none;
+}
+
+/* Who a post answers; tapping it goes to that post. */
+.thread-reply-to {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 1px 0 3px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.thread-reply-to svg {
+    flex: none;
+}
+
+.thread-reply-to button,
+.thread-reply-to span {
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.thread-reply-to button {
+    cursor: pointer;
+}
+
+.thread-reply-to button:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
+.thread-reply-to strong {
+    color: #c8c8c8;
+    font-weight: 600;
 }
 
 .thread-content {

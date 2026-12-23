@@ -18,9 +18,8 @@ import {
   signWithTimeout,
   subscribeToEvents,
   getDiscoveryRelayUrls,
-  mergeRelayUrls,
-  fetchUserRelays,
 } from "./client";
+import { getGameRelays, mainGameRelays, noteRelayFailure } from "./gameRelays";
 import {
   encryptGameState,
   decryptGameState,
@@ -142,6 +141,16 @@ export function validateStateTransition(
  */
 const publishedHere = new Set<string>();
 
+/**
+ * With only a few relays to ask, hear from all of them, since the newest move
+ * may be on the slower one. A hung relay adds at most the grace period.
+ */
+const SHORT_LIST_FETCH = {
+  timeoutMs: 8000,
+  waitForAllRelays: true,
+  graceAfterFirstAnswerMs: 1500,
+};
+
 function isTabHidden(): boolean {
   return typeof document !== "undefined" && document.hidden;
 }
@@ -168,6 +177,10 @@ export class NostrSync {
     onError?: (error: Error) => void;
   } | null = null;
 
+  // Timestamp of the newest rack this game has seen, so an older copy from
+  // another relay never replaces it.
+  private rackSeenAt = 0;
+
   constructor(gameId: string, opponentPubkey: string) {
     this.gameId = gameId;
     this.opponentPubkey = opponentPubkey;
@@ -193,10 +206,18 @@ export class NostrSync {
     return `${RACK_D_TAG_PREFIX}${this.gameId}`;
   }
 
+  /** The game's own relays: the main defaults and a few from each player. */
+  private async gameRelays(myPubkey: string, opponent = this.opponentPubkey): Promise<string[]> {
+    return getGameRelays([myPubkey, opponent]);
+  }
+
   /**
-   * Fetch the latest game state from relays
+   * Fetch the latest game state. Looks on the game's own relays, and on every
+   * relay we know when it isn't there. `wide` goes straight to all of them.
    */
-  async fetchLatestGameState(): Promise<DecryptedGameEvent | null> {
+  async fetchLatestGameState(
+    options: { wide?: boolean } = {},
+  ): Promise<DecryptedGameEvent | null> {
     const user = getCurrentUser();
     if (!user?.pubkey) {
       throw new Error("Must be logged in to fetch game state");
@@ -206,6 +227,15 @@ export class NostrSync {
       kinds: [GAME_KIND],
       "#d": [this.getGameDTag()],
     };
+
+    if (!options.wide) {
+      const events = await fetchEvents(filter, {
+        relayUrls: await this.gameRelays(user.pubkey),
+        ...SHORT_LIST_FETCH,
+      });
+      const latest = await this.newestReadable(events, user.pubkey);
+      if (latest) return latest;
+    }
 
     const relayUrls = await getDiscoveryRelayUrls([
       user.pubkey,
@@ -224,10 +254,14 @@ export class NostrSync {
       });
     }
 
-    if (events.length === 0) {
-      return null;
-    }
+    return this.newestReadable(events, user.pubkey);
+  }
 
+  /** The newest of these game events that we can decrypt. */
+  private async newestReadable(
+    events: NDKEvent[],
+    myPubkey: string,
+  ): Promise<DecryptedGameEvent | null> {
     // Sort by created_at descending to get the most recent
     const sorted = events.sort(
       (a, b) => (b.created_at || 0) - (a.created_at || 0),
@@ -241,8 +275,8 @@ export class NostrSync {
         const senderPubkey = event.pubkey;
         // Determine the other party for decryption
         const decryptKey =
-          senderPubkey === user.pubkey
-            ? this.opponentOf(event, user.pubkey)
+          senderPubkey === myPubkey
+            ? this.opponentOf(event, myPubkey)
             : senderPubkey;
 
         const state = await decryptGameState<GameState>(
@@ -274,7 +308,8 @@ export class NostrSync {
   }
 
   /**
-   * Publish a new game state to pool, defaults, our relays, and opponent's NIP-65 read + write relays.
+   * Publish a new game state to the game's relays. If they don't take it, it
+   * goes to every relay we know.
    */
   async publishGameState(
     state: GameState,
@@ -299,31 +334,7 @@ export class NostrSync {
     // Encrypt while the relay lists load; neither depends on the other.
     const encrypting = encryptGameState(opponentPubkey, state);
 
-    // Fetch both opponent's NIP-65 relays (especially READ/inbox relays!) and our own
-    let additionalRelays: string[] = [];
-    try {
-      const [opponentRelays, ownRelays] = await Promise.all([
-        fetchUserRelays(opponentPubkey).catch(() => ({
-          read: [],
-          write: [],
-          all: [],
-        })),
-        fetchUserRelays(user.pubkey).catch(() => ({
-          read: [],
-          write: [],
-          all: [],
-        })),
-      ]);
-      // Prioritize opponent's READ (inbox) relays, plus their write relays and our relays
-      additionalRelays = mergeRelayUrls(
-        opponentRelays.read,
-        opponentRelays.write,
-        ownRelays.write,
-        ownRelays.read,
-      );
-    } catch (err) {
-      console.warn("[game] Failed to fetch player relays:", err);
-    }
+    const loadingRelays = this.gameRelays(user.pubkey, opponentPubkey);
 
     const encryptedContent = await encrypting;
 
@@ -339,7 +350,8 @@ export class NostrSync {
     await signWithTimeout(event);
     rememberPublished(event.id);
     const relays = await publishEvent(event, {
-      additionalRelays,
+      onlyRelays: await loadingRelays,
+      onRelayFailure: noteRelayFailure,
     });
     // Only once it's out: a move that never published must not count.
     recordGameState(state, { createdAt: event.created_at });
@@ -351,9 +363,13 @@ export class NostrSync {
   }
 
   /**
-   * Fetch player's rack from relays
+   * Fetch player's rack from the game's relays, or from every relay we know if
+   * it isn't there (or with `wide`). With `newerOnly`, null means nothing newer
+   * than the last rack seen.
    */
-  async fetchPlayerRack(): Promise<PlayerRack | null> {
+  async fetchPlayerRack(
+    options: { wide?: boolean; newerOnly?: boolean } = {},
+  ): Promise<PlayerRack | null> {
     const user = getCurrentUser();
     if (!user?.pubkey) {
       throw new Error("Must be logged in to fetch rack");
@@ -365,11 +381,19 @@ export class NostrSync {
       "#d": [this.getRackDTag()],
     };
 
-    const relayUrls = await getDiscoveryRelayUrls([user.pubkey]);
-    const events = await fetchEvents(filter, {
-      relayUrls,
-      timeoutMs: 8000,
-    });
+    let events: NDKEvent[] = [];
+    if (!options.wide) {
+      events = await fetchEvents(filter, {
+        relayUrls: await this.gameRelays(user.pubkey),
+        ...SHORT_LIST_FETCH,
+      });
+    }
+    if (events.length === 0) {
+      events = await fetchEvents(filter, {
+        relayUrls: await getDiscoveryRelayUrls([user.pubkey]),
+        timeoutMs: 8000,
+      });
+    }
 
     if (events.length === 0) {
       return null;
@@ -380,9 +404,16 @@ export class NostrSync {
       (a, b) => (b.created_at || 0) - (a.created_at || 0),
     );
     const latest = sorted[0];
+    const savedAt = latest.created_at || 0;
+    if (savedAt < this.rackSeenAt) return null;
+    if (options.newerOnly && savedAt === this.rackSeenAt) return null;
 
     try {
-      return await decryptFromSelf<PlayerRack>(latest.content);
+      const rack = await decryptFromSelf<PlayerRack>(latest.content);
+      // A newer rack may have been saved while this one was decrypting.
+      if (savedAt < this.rackSeenAt) return null;
+      this.rackSeenAt = savedAt;
+      return rack;
     } catch (err) {
       console.error("Failed to decrypt rack:", err);
       return null;
@@ -398,18 +429,20 @@ export class NostrSync {
       throw new Error("Must be logged in to save rack");
     }
 
-    const [encryptedContent, ownRelays] = await Promise.all([
+    const [encryptedContent, onlyRelays] = await Promise.all([
       encryptToSelf(rack),
-      fetchUserRelays(user.pubkey)
-        .then((r) => r.all)
-        .catch(() => [] as string[]),
+      this.gameRelays(user.pubkey),
     ]);
 
     const event = createEvent(GAME_KIND, encryptedContent, [
       ["d", this.getRackDTag()],
     ]);
 
-    const relays = await publishEvent(event, { additionalRelays: ownRelays });
+    const relays = await publishEvent(event, {
+      onlyRelays,
+      onRelayFailure: noteRelayFailure,
+    });
+    this.rackSeenAt = Math.max(this.rackSeenAt, event.created_at || 0);
     console.log(
       `[game] rack confirmed by ${relays.size} relay(s) for game ${this.gameId}`,
     );
@@ -453,7 +486,7 @@ export class NostrSync {
   }
 
   /**
-   * Subscribe to game state updates on both pool and opponent/user discovery relays.
+   * Subscribe to game state updates on the game's relays.
    */
   subscribeToGameUpdates(
     onUpdate: (event: DecryptedGameEvent) => void,
@@ -521,26 +554,31 @@ export class NostrSync {
       }
     };
 
-    // Start immediately on pool relays, then widen to opponent + user NIP-65 discovery relays
-    const poolSub = subscribeToEvents(filter, handleEvent);
-    let discoverySub: { unsubscribe: () => void } | null = null;
+    // Start right away on the main defaults (usually connected already), then
+    // add the players' relays once their lists are in.
+    const main = mainGameRelays();
+    const mainSub = subscribeToEvents(filter, handleEvent, undefined, {
+      relayUrls: main,
+    });
+    let playerSub: { unsubscribe: () => void } | null = null;
 
     this.unsubscribe = () => {
-      poolSub.unsubscribe();
-      discoverySub?.unsubscribe();
-      discoverySub = null;
+      mainSub.unsubscribe();
+      playerSub?.unsubscribe();
+      playerSub = null;
     };
 
-    getDiscoveryRelayUrls([user.pubkey, this.opponentPubkey])
+    this.gameRelays(user.pubkey)
       .then((relayUrls) => {
         if (generation !== this.subscriptionGeneration) return;
-        if (!this.subscriptionCallbacks || relayUrls.length === 0) return;
-        discoverySub = subscribeToEvents(filter, handleEvent, undefined, {
-          relayUrls,
+        const rest = relayUrls.filter((url) => !main.includes(url));
+        if (!this.subscriptionCallbacks || rest.length === 0) return;
+        playerSub = subscribeToEvents(filter, handleEvent, undefined, {
+          relayUrls: rest,
         });
       })
       .catch(() => {
-        // Pool subscription remains active
+        // The main defaults stay subscribed
       });
   }
 

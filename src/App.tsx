@@ -852,6 +852,7 @@ function App() {
         gameId={
           gameSession?.mode === "practice" ? undefined : gameSession?.gameId
         }
+        opponentPubkey={gameSession?.opponentPubkey}
         onRebroadcast={rebroadcastGame}
         onToast={showToast}
         onClose={handleCloseRelayList}
