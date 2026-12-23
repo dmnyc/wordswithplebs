@@ -96,10 +96,10 @@ import {
 import {
   getCurrentUser,
   ensureNDK,
-  fetchUserProfile,
   createEvent,
   getNDK,
 } from "../nostr/client";
+import { fetchProfile } from "../nostr/profiles";
 import { DEFAULT_RELAYS } from "../types/nostr";
 
 // Environment variable for Breez API key
@@ -893,9 +893,9 @@ export async function zapUser(params: ZapParams): Promise<string> {
   const { recipientPubkey, amountSats, moveDescription } = params;
 
   // Fetch recipient's Lightning address
-  const recipientUser = await fetchUserProfile(recipientPubkey);
-  const lud16 = recipientUser.profile?.lud16;
-  const lud06 = recipientUser.profile?.lud06;
+  const recipient = await fetchProfile(recipientPubkey, { fresh: true });
+  const lud16 = recipient?.lud16;
+  const lud06 = recipient?.lud06;
 
   if (!lud16 && !lud06) {
     throw new Error("Recipient has no Lightning address configured");

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { TbUserCheck, TbUserPlus, TbVolume, TbVolumeOff } from "react-icons/tb";
+import { TbCheck, TbCopy, TbUserCheck, TbUserPlus, TbVolume, TbVolumeOff } from "react-icons/tb";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
 import Modal from "./Modal";
@@ -110,10 +110,13 @@ export function PlayerProfileModal({
   const [copied, setCopied] = useState(false);
 
   const handleCopyNpub = useCallback(() => {
-    navigator.clipboard.writeText(npub).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
+    navigator.clipboard
+      .writeText(npub)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => setStatus({ text: "Couldn't copy the npub.", error: true }));
   }, [npub]);
 
   const websiteDisplay = useMemo(() => {
@@ -171,9 +174,12 @@ export function PlayerProfileModal({
             className="player-profile-npub"
             type="button"
             title="Copy npub"
+            aria-label={copied ? "Copied" : "Copy npub"}
             onClick={handleCopyNpub}
           >
-            {copied ? "Copied!" : truncatedNpub}
+            <span>{truncatedNpub}</span>
+            {copied ? <TbCheck aria-hidden="true" /> : <TbCopy aria-hidden="true" />}
+            <span className="player-profile-npub-action">{copied ? "Copied" : "Copy"}</span>
           </button>
         </div>
 
