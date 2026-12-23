@@ -1054,7 +1054,12 @@ export async function getTransactionHistory(
     limit?: number;
     offset?: number;
   } = {},
-): Promise<{ transactions: Transaction[]; hasMore: boolean }> {
+): Promise<{
+  transactions: Transaction[];
+  hasMore: boolean;
+  /** The wallet couldn't be asked, so this isn't an empty history. */
+  failed?: boolean;
+}> {
   const wallet = getActiveWallet();
   const limit = options.limit || 30;
   const offset = options.offset || 0;
@@ -1101,7 +1106,7 @@ export async function getTransactionHistory(
   try {
     const connected = await ensureWalletConnected(wallet);
     if (!connected) {
-      return { transactions: [], hasMore: false };
+      return { transactions: [], hasMore: false, failed: true };
     }
 
     switch (wallet.kind) {
@@ -1176,7 +1181,7 @@ export async function getTransactionHistory(
     }
   } catch (e) {
     console.error("[WalletManager] Failed to get transaction history:", e);
-    return { transactions: [], hasMore: false };
+    return { transactions: [], hasMore: false, failed: true };
   }
 }
 

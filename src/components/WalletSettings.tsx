@@ -897,7 +897,7 @@ function FundsView({
               </div>
               <button
                 type="button"
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 style={{ width: "100%", marginTop: "12px" }}
                 onClick={() => {
                   setInvoice(null);
@@ -1006,7 +1006,7 @@ function FundsView({
 
           <div className="wallet-actions">
             <button
-              className="wallet-btn secondary"
+              className="wallet-btn-small wallet-history-retry"
               onClick={handleSubBack}
               disabled={loading}
             >
@@ -1116,6 +1116,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
   // Transaction history state
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [enrichingZaps, setEnrichingZaps] = useState(false);
   const [hasMoreTransactions, setHasMoreTransactions] = useState(false);
@@ -1254,6 +1255,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           offset,
         });
         if (stale()) return;
+        setHistoryFailed(Boolean(result.failed));
+        if (result.failed) return; // keep what's already shown
         if (reset) {
           setTransactions(result.transactions);
         } else {
@@ -1316,6 +1319,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       shownWalletKeyRef.current = activeWalletKey;
       enrichmentGenRef.current++;
       setEnrichingZaps(false);
+      setHistoryFailed(false);
       setTransactions([]);
       setHasMoreTransactions(false);
       setExpandedTxId(null);
@@ -2190,7 +2194,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
           <div className="wallet-actions" style={{ marginTop: "20px" }}>
             <button
-              className="wallet-btn secondary"
+              className="wallet-btn-small wallet-history-retry"
               onClick={() => {
                 setWalletToRemove(null);
                 setClearFromBrowser(true);
@@ -2230,7 +2234,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           {error && <div className="wallet-error">{error}</div>}
           <div className="wallet-actions" style={{ marginTop: "20px" }}>
             <button
-              className="wallet-btn secondary"
+              className="wallet-btn-small wallet-history-retry"
               onClick={() => {
                 setAddressOffer(null);
                 setError(null);
@@ -2619,6 +2623,18 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   <p className="wallet-empty">
                     <Shimmer text="Loading activity..." />
                   </p>
+                ) : transactions.length === 0 && historyFailed ? (
+                  <div className="wallet-empty" role="alert">
+                    <p>Couldn&apos;t load your activity.</p>
+                    <button
+                      type="button"
+                      className="wallet-btn-small wallet-history-retry"
+                      onClick={() => void handleRefreshAll()}
+                      disabled={refreshingWallet}
+                    >
+                      {refreshingWallet ? "Trying…" : "Try again"}
+                    </button>
+                  </div>
                 ) : transactions.length === 0 ? (
                   <p className="wallet-empty">No transactions yet</p>
                 ) : (
@@ -2931,7 +2947,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               <div className="wallet-add-options">
                 <button
                   type="button"
-                  className="wallet-btn secondary"
+                  className="wallet-btn-small wallet-history-retry"
                   onClick={() => setView("backup")}
                 >
                   Manage Backups
@@ -3309,7 +3325,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             />
             <div className="wallet-actions">
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => {
                   setView("spark-options");
                   setError(null);
@@ -3463,7 +3479,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
             <div className="wallet-actions">
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => {
                   handleBack();
                   setNwcUriInput("");
@@ -3505,7 +3521,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 <h3>Spark Wallet</h3>
                 <div className="backup-actions-column">
                   <button
-                    className="wallet-btn secondary"
+                    className="wallet-btn-small wallet-history-retry"
                     onClick={handleViewMnemonic}
                     disabled={loading}
                   >
@@ -3513,7 +3529,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   </button>
                   <div className="backup-actions">
                     <button
-                      className="wallet-btn secondary"
+                      className="wallet-btn-small wallet-history-retry"
                       onClick={handleBackupSpark}
                       disabled={loading}
                     >
@@ -3544,7 +3560,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 )}
                 <div className="backup-actions-column">
                   <button
-                    className="wallet-btn secondary"
+                    className="wallet-btn-small wallet-history-retry"
                     onClick={handleViewNwcUri}
                     disabled={loading}
                   >
@@ -3552,7 +3568,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   </button>
                   <div className="backup-actions">
                     <button
-                      className="wallet-btn secondary"
+                      className="wallet-btn-small wallet-history-retry"
                       onClick={handleBackupNwc}
                       disabled={loading}
                     >
@@ -3587,7 +3603,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                     wallet backup from Nostr relays:
                   </p>
                   <button
-                    className="wallet-btn secondary"
+                    className="wallet-btn-small wallet-history-retry"
                     onClick={() => {
                       setError(null);
                       setBackupStatus(null);
@@ -3771,7 +3787,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             </p>
             <div className="wallet-actions" style={{ marginTop: "16px" }}>
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => setBackupToDelete(null)}
                 disabled={loading}
               >
@@ -3812,7 +3828,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               style={{ marginTop: "12px" }}
             >
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={handleCopyNwcUri}
               >
                 {nwcUriCopied ? "Copied!" : "Copy URI"}
@@ -3897,7 +3913,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             </p>
             <div className="wallet-actions" style={{ marginTop: "16px" }}>
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => setLnAddressToDelete(false)}
                 disabled={loading}
               >

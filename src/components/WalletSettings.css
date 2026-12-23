@@ -84,6 +84,14 @@
     margin: 0;
 }
 
+.wallet-empty > p {
+    margin: 0 0 10px;
+}
+
+.wallet-history-retry {
+    font-style: normal;
+}
+
 .wallet-list {
     display: flex;
     flex-direction: column;

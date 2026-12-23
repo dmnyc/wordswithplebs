@@ -16,6 +16,7 @@ import {
   nip19,
   nip44,
   type Event as NostrEvent,
+  type EventTemplate,
   type Filter,
 } from "nostr-tools";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
@@ -33,6 +34,22 @@ const INFO_EVENT_TIMEOUT_MS = 6000;
 const ENCRYPTION_PROBE_TIMEOUT_MS = 8000;
 const GET_INFO_TIMEOUT_MS = 10000;
 const DEFAULT_RPC_TIMEOUT_MS = 30000;
+/**
+ * A connection with no traffic for this long may have died without the browser
+ * noticing (sleep, a network change), so the next request opens a new one.
+ */
+const QUIET_CONNECTION_MS = 30000;
+/** How long one connection may take to open; nostr-tools' own 3 s is short on a busy page. */
+const OPEN_TIMEOUT_MS = 6000;
+/** How long to keep trying to reach a relay before giving up on a request. */
+const REACH_TIMEOUT_MS = 12000;
+const REACH_RETRY_MS = 500;
+
+function newPool(): SimplePool {
+  const pool = new SimplePool();
+  pool.maxWaitForConnection = OPEN_TIMEOUT_MS;
+  return pool;
+}
 
 export type NwcEncryptionScheme = "nip44_v2" | "nip04";
 
@@ -40,9 +57,22 @@ export type NwcEncryptionScheme = "nip44_v2" | "nip04";
 export class NwcTimeoutError extends Error {
   constructor(method: string) {
     super(
-      `NWC request "${method}" timed out. Check that your wallet is online and the relay is reachable.`,
+      method === "pay_invoice"
+        ? "Your wallet didn't answer in time. The payment may still go through, so check your wallet before trying again."
+        : `NWC request "${method}" timed out. Check that your wallet is online and the relay is reachable.`,
     );
     this.name = "NwcTimeoutError";
+  }
+}
+
+/** No relay could be reached, so the wallet never got the request. */
+export class NwcUnreachableError extends Error {
+  constructor(relayUrl?: string) {
+    const host = getRelayHost(relayUrl);
+    super(
+      `Couldn't reach your wallet's relay${host ? ` (${host})` : ""}. Check your connection and try again.`,
+    );
+    this.name = "NwcUnreachableError";
   }
 }
 
@@ -278,13 +308,42 @@ function emptyState(): NwcState {
 }
 
 /**
- * Standalone NIP-47 session client (one SimplePool per session).
+ * What came of sending a request to the wallet's relays: accepted by one,
+ * refused (with the relay's reason), never sent, or sent with no answer.
+ */
+type SendResult =
+  | { status: "accepted" | "unreachable" | "unanswered" }
+  | { status: "refused"; reason: string };
+
+function readSendResults(results: PromiseSettledResult<string>[]): SendResult {
+  if (results.some((r) => r.status === "fulfilled")) return { status: "accepted" };
+  const reasons = results.map((r) => {
+    const reason: unknown = r.status === "rejected" ? r.reason : "";
+    return reason instanceof Error ? reason.message : String(reason);
+  });
+  // nostr-tools' own wording; anything else is what the relay said.
+  const unreachable = (m: string) => /^connection failure|^connection skipped/.test(m);
+  const unanswered = (m: string) =>
+    /timed out|^relay connection |closed connection/i.test(m) || !m;
+  // Heard by at least one, as far as we know: the wallet may act on it.
+  if (reasons.some((m) => !unreachable(m) && unanswered(m))) return { status: "unanswered" };
+  const refusal = reasons.find((m) => !unreachable(m));
+  return refusal ? { status: "refused", reason: refusal } : { status: "unreachable" };
+}
+
+/**
+ * Standalone NIP-47 session client, with its own relay connections.
  */
 export class NwcSessionClient {
   readonly parsed: ParsedNwcUri;
   private readonly secretBytes: Uint8Array;
   private readonly clientPubkey: string;
-  private readonly pool: SimplePool;
+  private pool: SimplePool;
+  /** Replaced pools, kept until the requests using them are done. */
+  private retiredPools: SimplePool[] = [];
+  private requestsInFlight = 0;
+  /** When the relays last answered anything. */
+  private lastHeardAt = Date.now();
   private encryption: NwcEncryptionScheme = "nip04";
   /** True once the wallet's kind:13194 info event told us its encryption. */
   private encryptionKnown = false;
@@ -298,7 +357,7 @@ export class NwcSessionClient {
     this.secretBytes = hexToBytes(parsed.secretHex);
     this.clientPubkey = getPublicKey(this.secretBytes);
     this.lud16 = parsed.lud16 || null;
-    this.pool = new SimplePool();
+    this.pool = newPool();
   }
 
   getEncryption(): NwcEncryptionScheme {
@@ -411,6 +470,29 @@ export class NwcSessionClient {
     return nip44.v2.decrypt(event.content, convKey);
   }
 
+  /** Some wallet relays want a NIP-42 sign-in, which the connection's own key gives. */
+  private signRelayAuth = async (event: EventTemplate) =>
+    finalizeEvent(event, this.secretBytes);
+
+  /** Start over on new connections, leaving requests under way on the old ones. */
+  private replacePool(): void {
+    this.retiredPools.push(this.pool);
+    this.pool = newPool();
+    this.lastHeardAt = Date.now();
+    this.destroyRetiredPools();
+  }
+
+  private destroyRetiredPools(): void {
+    if (this.requestsInFlight > 0) return;
+    for (const pool of this.retiredPools.splice(0)) {
+      try {
+        pool.destroy();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   /**
    * Send a NIP-47 RPC request (`kind: 23194`) and wait for the matching
    * `kind: 23195` response.
@@ -423,7 +505,21 @@ export class NwcSessionClient {
     if (this.closed) {
       throw new Error("NWC wallet is disconnected");
     }
+    if (Date.now() - this.lastHeardAt > QUIET_CONNECTION_MS) this.replacePool();
+    this.requestsInFlight += 1;
+    try {
+      return await this.exchange<T>(method, params, timeoutMs);
+    } finally {
+      this.requestsInFlight -= 1;
+      this.destroyRetiredPools();
+    }
+  }
 
+  private async exchange<T>(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<T> {
     const encrypted = await this.encryptPayload(
       JSON.stringify({ method, params }),
     );
@@ -451,17 +547,16 @@ export class NwcSessionClient {
 
     return new Promise<T>((resolve, reject) => {
       let settled = false;
-      let sub: { close: (reason?: string) => void } | null = null;
+      const subs: { close: (reason?: string) => void }[] = [];
 
       const cleanup = () => {
         clearTimeout(timer);
-        if (sub) {
+        for (const sub of subs.splice(0)) {
           try {
             sub.close();
           } catch {
             // ignore
           }
-          sub = null;
         }
       };
 
@@ -483,47 +578,69 @@ export class NwcSessionClient {
         finishReject(new NwcTimeoutError(method));
       }, timeoutMs);
 
-      // Subscribe BEFORE publishing so we never miss an ephemeral 23195 reply
-      sub = this.pool.subscribeMany(this.parsed.relays, filter, {
-        onevent: (event: NostrEvent) => {
-          void (async () => {
-            try {
-              const decrypted = await this.decryptResponse(event);
-              const parsedResp = JSON.parse(decrypted) as Nip47RpcResponse<T>;
-              if (parsedResp.error) {
-                const code = parsedResp.error.code
-                  ? ` (${parsedResp.error.code})`
-                  : "";
-                finishReject(
-                  new Error(
-                    (parsedResp.error.message || "NWC wallet returned an error") +
-                      code,
-                  ),
-                );
-                return;
-              }
-              finishResolve((parsedResp.result ?? {}) as T);
-            } catch (err) {
-              finishReject(
-                err instanceof Error
-                  ? err
-                  : new Error("Failed to decode NWC response"),
-              );
-            }
-          })();
-        },
-      });
-
-      const publishPromises = this.pool.publish(this.parsed.relays, reqEvent);
-      Promise.allSettled(publishPromises).then((results) => {
-        if (results.every((r) => r.status === "rejected")) {
-          finishReject(
-            new Error(
-              "Could not publish NWC request to the wallet relay. Please check the connection string and try again.",
-            ),
-          );
+      const onevent = async (event: NostrEvent) => {
+        this.lastHeardAt = Date.now();
+        try {
+          const decrypted = await this.decryptResponse(event);
+          const parsedResp = JSON.parse(decrypted) as Nip47RpcResponse<T>;
+          if (parsedResp.error) {
+            const code = parsedResp.error.code ? ` (${parsedResp.error.code})` : "";
+            finishReject(
+              new Error((parsedResp.error.message || "NWC wallet returned an error") + code),
+            );
+            return;
+          }
+          finishResolve((parsedResp.result ?? {}) as T);
+        } catch (err) {
+          finishReject(err instanceof Error ? err : new Error("Failed to decode NWC response"));
         }
-      });
+      };
+
+      const send = async (): Promise<SendResult> => {
+        const pool = this.pool;
+        // Subscribe BEFORE publishing so we never miss an ephemeral 23195 reply
+        subs.push(
+          pool.subscribeMany(this.parsed.relays, filter, {
+            onevent: (event: NostrEvent) => void onevent(event),
+            onauth: this.signRelayAuth,
+          }),
+        );
+        const results = await Promise.allSettled(
+          pool.publish(this.parsed.relays, reqEvent, { onauth: this.signRelayAuth }),
+        );
+        const sent = readSendResults(results);
+        if (sent.status === "accepted" || sent.status === "refused") {
+          this.lastHeardAt = Date.now();
+        }
+        return sent;
+      };
+
+      void (async () => {
+        const giveUpAt = Date.now() + Math.min(REACH_TIMEOUT_MS, timeoutMs);
+        let sent = await send();
+        // Never sent, so trying again can't pay twice.
+        for (
+          let wait = REACH_RETRY_MS;
+          sent.status === "unreachable" && !settled && !this.closed && Date.now() + wait < giveUpAt;
+          wait *= 2
+        ) {
+          await new Promise((next) => setTimeout(next, wait));
+          if (settled || this.closed) return;
+          sent = await send();
+        }
+        if (sent.status === "unanswered" && !settled && !this.closed) {
+          // A connection that died without closing looks like this, so send it once
+          // more on a new one. It's the same signed request for the same invoice,
+          // so it can't pay twice. Whatever comes of that, the wallet may have the
+          // first one: wait for its answer.
+          this.replacePool();
+          await send();
+        } else if (sent.status === "refused") {
+          finishReject(new Error(`Your wallet's relay refused the request: ${sent.reason}`));
+        } else if (sent.status === "unreachable") {
+          finishReject(new NwcUnreachableError(this.parsed.relays[0]));
+        }
+      })().catch((err) => finishReject(err instanceof Error ? err : new Error(String(err))));
     });
   }
 
@@ -668,10 +785,12 @@ export class NwcSessionClient {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    try {
-      this.pool.close(this.parsed.relays);
-    } catch {
-      // ignore
+    for (const pool of [this.pool, ...this.retiredPools.splice(0)]) {
+      try {
+        pool.destroy();
+      } catch {
+        // ignore
+      }
     }
   }
 }
@@ -789,6 +908,7 @@ export async function connectNwcWallet(
           break;
         } catch (probeErr) {
           if (probeErr instanceof NwcTimeoutError) continue;
+          if (probeErr instanceof NwcUnreachableError) throw probeErr;
           // The wallet answered (e.g. get_info not implemented), so this
           // scheme works; fall through to get_balance below.
           console.warn("[NWC] get_info failed, trying get_balance:", probeErr);
@@ -810,6 +930,7 @@ export async function connectNwcWallet(
         await client.getInfo();
         verified = true;
       } catch (infoErr) {
+        if (infoErr instanceof NwcUnreachableError) throw infoErr;
         console.warn("[NWC] get_info failed, trying get_balance:", infoErr);
       }
     }
