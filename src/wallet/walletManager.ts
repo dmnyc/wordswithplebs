@@ -970,6 +970,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
       pubkey: recipientPubkey,
       comment: moveDescription || undefined,
       gameId: params.gameId || undefined,
+      noteId: params.eventId ?? null,
       amountSats,
       timestamp: Math.floor(Date.now() / 1000),
       invoice,

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TbX } from "react-icons/tb";
 import { useWallet } from "../hooks/useWallet";
 import { recordZap } from "../stores/noteActionsStore";
 import AmountInput from "./AmountInput";
@@ -42,10 +43,26 @@ export default function NoteZapForm({
   const sats = Math.floor(Number(amount));
   const valid = Number.isFinite(sats) && sats > 0;
 
+  const closeButton = (
+    <button
+      type="button"
+      className="note-zap-close"
+      aria-label="Close zap form"
+      title="Close"
+      disabled={sending}
+      onClick={onDone}
+    >
+      <TbX aria-hidden="true" />
+    </button>
+  );
+
   if (!connected) {
     return (
       <div className="note-zap-form">
-        <p className="note-zap-note">Connect a wallet to zap {recipientName}.</p>
+        <div className="note-zap-head">
+          <p className="note-zap-note">Connect a wallet to zap {recipientName}.</p>
+          {closeButton}
+        </div>
       </div>
     );
   }
@@ -81,6 +98,10 @@ export default function NoteZapForm({
         void send();
       }}
     >
+      <div className="note-zap-head">
+        <span className="note-zap-title">Zap {recipientName}</span>
+        {closeButton}
+      </div>
       <div className="note-zap-amounts">
         <AmountInput
           className="note-zap-amount"

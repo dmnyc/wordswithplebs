@@ -33,6 +33,8 @@ export interface LocalZapMeta {
   pubkey: string;
   comment?: string;
   gameId?: string;
+  /** The post that was zapped, or null when it wasn't on one. Missing in older records. */
+  noteId?: string | null;
   amountSats: number;
   timestamp: number;
   invoice?: string;

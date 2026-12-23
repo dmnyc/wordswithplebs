@@ -27,6 +27,12 @@ import {
   type GameThreadPost,
   type GameThreadState,
 } from "../nostr/share";
+import {
+  fetchGameZaps,
+  zapLineComment,
+  zapsOutsidePosts,
+  type GameZap,
+} from "../nostr/gameZapTotals";
 import { QUICK_REACTIONS, publishReaction } from "../nostr/reactions";
 import {
   applyOptimisticReaction,
@@ -113,6 +119,7 @@ export function GameThreadModal({
     getNoteActions(myPubkey),
   );
   const [posts, setPosts] = useState<ThreadPostView[]>([]);
+  const [gameZaps, setGameZaps] = useState<GameZap[]>([]);
   const [engagement, setEngagement] = useState<Record<string, NoteEngagement>>({});
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -199,6 +206,12 @@ export function GameThreadModal({
     if (!gameContext) return;
     setLoading(true);
     setLoadError(null);
+    // Zaps are extra: posts never wait on them or fail with them.
+    fetchGameZaps(gameContext, myPubkey)
+      .then((zaps) => {
+        if (mountedRef.current) setGameZaps(zaps);
+      })
+      .catch(() => {});
     try {
       const result = await fetchGameThreadPosts(gameContext, threadRef.current);
       setPosts((prev) => {
@@ -214,7 +227,7 @@ export function GameThreadModal({
     } finally {
       setLoading(false);
     }
-  }, [gameContext, loadEngagement, onThreadUpdated]);
+  }, [gameContext, loadEngagement, myPubkey, onThreadUpdated]);
 
   useEffect(() => {
     if (open) {
@@ -226,9 +239,30 @@ export function GameThreadModal({
     }
   }, [open, load]);
 
+  // Posts and the zaps that aren't on one, in the order they happened.
+  const zapLines = useMemo(
+    () => zapsOutsidePosts(gameZaps, new Set(posts.map((p) => p.id)), noteActions.zaps),
+    [gameZaps, posts, noteActions.zaps],
+  );
+  const timeline = useMemo(() => {
+    const items: ({ zap: GameZap } | { post: ThreadPostView })[] = [];
+    let next = 0;
+    for (const post of posts) {
+      while (next < zapLines.length && zapLines[next].createdAt < post.created_at) {
+        items.push({ zap: zapLines[next++] });
+      }
+      items.push({ post });
+    }
+    for (; next < zapLines.length; next++) items.push({ zap: zapLines[next] });
+    return items;
+  }, [posts, zapLines]);
+  // Until the posts are in, there's no telling which zaps belong to one.
+  const showList = posts.length > 0 || !loading;
+
   // Fetch names and avatars for everyone in the thread, including mentions and zappers.
   useEffect(() => {
     const wanted = new Set<string>();
+    for (const zap of zapLines) wanted.add(zap.sender).add(zap.recipient);
     for (const post of posts) {
       wanted.add(post.pubkey);
       for (const seg of splitNoteContent(post.content)) {
@@ -252,7 +286,7 @@ export function GameThreadModal({
         })
         .catch(() => {});
     }
-  }, [posts, engagement]);
+  }, [posts, engagement, zapLines]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -566,6 +600,8 @@ export function GameThreadModal({
           {loading && posts.length === 0
             ? "Loading…"
             : `${posts.length} post${posts.length === 1 ? "" : "s"}`}
+          {showList && zapLines.length > 0 &&
+            ` · ${zapLines.length} zap${zapLines.length === 1 ? "" : "s"}`}
         </span>
         <div className="thread-toolbar-actions">
           {rootLink && (
@@ -587,7 +623,7 @@ export function GameThreadModal({
       <div className="thread-scroll">
         {loadError && <div className="thread-error">{loadError}</div>}
 
-      {!loading && posts.length === 0 && !loadError && (
+      {!loading && posts.length === 0 && zapLines.length === 0 && !loadError && (
         <div className="thread-empty">
           No posts yet. When you share a move to the game thread, it shows up
           here, along with any replies.
@@ -597,7 +633,34 @@ export function GameThreadModal({
       {loading && posts.length === 0 && !loadError && <ThreadSkeleton />}
 
       <ol className="thread-list">
-        {posts.map((post) => {
+        {showList && timeline.map((item) => {
+          if ("zap" in item) {
+            const { zap } = item;
+            const comment = zapLineComment(zap.comment);
+            const toMe = zap.recipient === myPubkey.toLowerCase();
+            return (
+              <li key={zap.id} className="thread-zap-line">
+                <TbBoltFilled className="thread-zap-line-icon" aria-hidden="true" />
+                <div className="thread-zap-line-body">
+                  <button type="button" onClick={() => setProfileFor(zap.sender)}>
+                    {nameFor(zap.sender)}
+                  </button>{" "}
+                  zapped{" "}
+                  <button type="button" onClick={() => setProfileFor(zap.recipient)}>
+                    {toMe ? "you" : nameFor(zap.recipient)}
+                  </button>{" "}
+                  <strong>
+                    {zap.sats.toLocaleString()} sat{zap.sats === 1 ? "" : "s"}
+                  </strong>
+                  {zap.createdAt > 0 && (
+                    <span className="thread-when"> · {formatWhen(zap.createdAt)}</span>
+                  )}
+                  {comment && <p className="thread-zap-line-comment">{comment}</p>}
+                </div>
+              </li>
+            );
+          }
+          const { post } = item;
           const mine = post.pubkey === myPubkey;
           const stats = engagement[post.id];
           const localReaction = noteActions.reactions[post.id];
