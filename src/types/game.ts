@@ -90,9 +90,11 @@ export interface OpenGameOptions {
   threadPostId?: string;
 }
 
-/** Opens a game, from the lobby or a notification. */
+/**
+ * Opens a game from a notification. It takes no opponent: whoever posted or
+ * zapped may not be a player, so the app looks the opponent up itself.
+ */
 export type OpenGameHandler = (
   gameId: string,
-  opponentPubkey: string,
   options?: OpenGameOptions,
 ) => void;
