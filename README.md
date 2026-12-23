@@ -31,7 +31,7 @@ The full rules are in the app: tap the rules button next to the score during a g
 
 - **Encrypted games:** game state is encrypted between the two players with NIP-44, and your rack is encrypted to yourself.
 - **Zaps:** zap your opponent after a move or nudge them when it's their turn, with an optional message.
-- **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game.
+- **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game. Replies can carry up to four images with alt text; location data is removed, and nothing uploads until you post.
 - **Notifications:** zaps and thread replies from all your games, with quick replies, reactions, and zaps.
 - **Spam and mutes:** likely spam from strangers is collapsed with its links turned off, in game threads and notifications. It's checked on your device. Your Nostr mute list applies in both places.
 - **Lobby:** see your active and finished games. Games idle for weeks fade, and after 14 days you can declare a game abandoned.
@@ -143,9 +143,11 @@ Game state uses NIP-44 encryption, so your signer needs to support NIP-44.
 
 ### Relays
 
-The app follows the outbox model. After you sign in, it connects to the relays in your NIP-65 relay list. When it loads or publishes a game, it also uses your opponent's relays, so a move reaches the relays your opponent reads from.
+The app follows the outbox model. After you sign in, it connects to the relays in your NIP-65 relay list.
 
-These defaults are always included, so games still sync when a relay list is missing or out of date:
+Each game uses a short list of up to 9 relays: the first three defaults below, plus up to three from each player's relay list. Relays both players use come first, and relays that only hold profiles or refuse your moves are skipped. If a game isn't on that list, or a move isn't accepted there, the app falls back to every relay it knows. **Rebroadcast Game** in the Relays menu sends the latest move to all of them.
+
+The defaults:
 
 - `wss://relay.damus.io`
 - `wss://relay.primal.net`

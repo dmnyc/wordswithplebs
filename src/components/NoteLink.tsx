@@ -11,6 +11,8 @@ interface NoteLinkProps {
   url: string;
   /** Show images and videos inline. Off for likely spam. */
   showMedia?: boolean;
+  /** The image's description, from the note's imeta tag. */
+  alt?: string;
   /** Plain text instead of a link (likely spam). */
   linkify?: boolean;
   /** Blur media until tapped: the author isn't someone you follow. */
@@ -159,6 +161,7 @@ function GameLinkCard({
  */
 export default function NoteLink({
   url,
+  alt,
   showMedia = true,
   linkify = true,
   blur = false,
@@ -186,12 +189,12 @@ export default function NoteLink({
         <button
           type="button"
           className={`note-media${hidden ? " blurred" : ""}`}
-          aria-label={hidden ? "Show image from someone you don't follow" : "View image"}
+          aria-label={hidden ? "Show image from someone you don't follow" : alt ? `View image: ${alt}` : "View image"}
           onClick={hidden ? reveal : () => setLightbox(true)}
         >
           <img
             src={url}
-            alt=""
+            alt={alt ?? ""}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
@@ -199,7 +202,7 @@ export default function NoteLink({
           />
           {hidden && <span className="note-media-veil">Not followed · Tap to show</span>}
         </button>
-        {lightbox && <ImageLightbox url={url} onClose={() => setLightbox(false)} />}
+        {lightbox && <ImageLightbox url={url} alt={alt} onClose={() => setLightbox(false)} />}
       </>
     );
   }

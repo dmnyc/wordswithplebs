@@ -296,3 +296,60 @@
     border: 1px solid rgba(104, 211, 145, 0.3);
     flex-shrink: 0;
 }
+
+.relay-others {
+    margin-top: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+}
+
+.relay-others > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px;
+    color: #cfcfcf;
+    font-size: 14px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.relay-others > summary::-webkit-details-marker {
+    display: none;
+}
+
+.relay-others > summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-right: 4px;
+    border-right: 2px solid #9a9a9a;
+    border-bottom: 2px solid #9a9a9a;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.15s;
+}
+
+.relay-others[open] > summary::after {
+    transform: translateY(2px) rotate(-135deg);
+}
+
+.relay-others > summary:hover {
+    color: #fff;
+}
+
+.relay-others > summary:focus-visible {
+    outline: 2px solid #ffcc00;
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.relay-others-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 0;
+    padding: 0 12px 12px;
+}
+
+.relay-others .relay-list {
+    padding: 0 12px 12px;
+}
