@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Achievement } from "../utils/achievements";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import AmountInput from "./AmountInput";
@@ -8,10 +8,14 @@ interface AchievementModalProps {
   achievement: Achievement;
   opponentName: string;
   walletConnected: boolean;
-  onZap: (amount: number, message: string) => void | Promise<void>;
+  /** Resolves to whether the zap was sent. */
+  onZap: (amount: number, message: string) => Promise<boolean>;
   onClose: () => void;
   onOpenWalletSettings?: () => void;
 }
+
+/** How long "Zap sent!" shows before the window closes. */
+const SENT_CLOSE_MS = 1200;
 
 const PRESET_AMOUNTS = [21, 50, 100, 500];
 
@@ -64,6 +68,16 @@ export function AchievementModal({
   const [selectedAmount, setSelectedAmount] = useState<number | "custom">(21);
   const [customAmount, setCustomAmount] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [isSent, setIsSent] = useState(false);
+  const isBusy = isSending || isSent;
+
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    if (!isSent) return;
+    const timer = setTimeout(() => onCloseRef.current(), SENT_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [isSent]);
   const defaultMessage = ACHIEVEMENT_ZAP_MESSAGES[achievement.type];
   const [zapMessage, setZapMessage] = useState(defaultMessage);
 
@@ -82,11 +96,11 @@ export function AchievementModal({
   }, [selectedAmount, customAmountValue]);
 
   const handleZap = async () => {
-    if (resolvedAmount <= 0 || isSending) return;
+    if (resolvedAmount <= 0 || isBusy) return;
     setIsSending(true);
     try {
       const message = zapMessage.trim() || defaultMessage;
-      await onZap(resolvedAmount, message);
+      if (await onZap(resolvedAmount, message)) setIsSent(true);
     } finally {
       setIsSending(false);
     }
@@ -154,7 +168,7 @@ export function AchievementModal({
                     className={`achievement-zap-btn ${selectedAmount === amount ? "active" : ""}`}
                     onClick={() => setSelectedAmount(amount)}
                     type="button"
-                    disabled={isSending}
+                    disabled={isBusy}
                   >
                     <img
                       src="/assets/bolt-yellow.svg"
@@ -177,7 +191,7 @@ export function AchievementModal({
                     setSelectedAmount("custom");
                   }}
                   onFocus={() => setSelectedAmount("custom")}
-                  disabled={isSending}
+                  disabled={isBusy}
                 />
               </div>
 
@@ -194,7 +208,7 @@ export function AchievementModal({
                   rows={3}
                   value={zapMessage}
                   onChange={(event) => setZapMessage(event.target.value)}
-                  disabled={isSending}
+                  disabled={isBusy}
                 />
                 <p className="achievement-message-hint">
                   Sent with your zap, followed by the game link.
@@ -208,17 +222,18 @@ export function AchievementModal({
           <button
             className="achievement-btn skip"
             onClick={onClose}
-            disabled={isSending}
           >
-            Skip
+            {isBusy ? "Close" : "Skip"}
           </button>
           {walletConnected && (
             <button
               className="achievement-btn zap"
               onClick={handleZap}
-              disabled={resolvedAmount <= 0 || isSending}
+              disabled={resolvedAmount <= 0 || isBusy}
             >
-              {isSending ? (
+              {isSent ? (
+                "Zap sent!"
+              ) : isSending ? (
                 "Sending..."
               ) : resolvedAmount > 0 ? (
                 <>
