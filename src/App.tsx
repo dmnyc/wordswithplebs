@@ -25,6 +25,8 @@ import {
 } from "./stores/userGamesStore";
 import { clearGamestrCache } from "./nostr/gamestr";
 import { getZapAnimationEnabled } from "./settings/appSettings";
+import { publishAnonymousAccount } from "./nostr/anonymousAccount";
+import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
 import { otherPlayer } from "./utils/otherPlayer";
 import "./index.css";
 
@@ -42,6 +44,14 @@ function zapAnimationAllowed(): boolean {
 // Rarely opened, heavy panels load on first use instead of with the app.
 const WalletSettings = lazy(() => import("./components/WalletSettings"));
 const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
+const KeepAccountModal = lazy(() =>
+  import("./components/AnonymousModals").then((m) => ({ default: m.KeepAccountModal })),
+);
+const LeaveAnonymousModal = lazy(() =>
+  import("./components/AnonymousModals").then((m) => ({ default: m.LeaveAnonymousModal })),
+);
+/** How often to retry publishing an anonymous profile that hasn't gone out. */
+const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
 
@@ -132,6 +142,26 @@ function App() {
     restoreWalletForUser,
     suspendSession: suspendWalletSession,
   } = useWallet();
+  // Set while the signed-in player is playing anonymously.
+  const deviceAnonymousAccount = useAnonymousAccount();
+  const anonymousAccount =
+    user && deviceAnonymousAccount?.pubkey === user.pubkey ? deviceAnonymousAccount : null;
+  const isAnonymous = Boolean(anonymousAccount);
+  const [anonymousDialog, setAnonymousDialog] = useState<"keep" | "leave" | null>(null);
+  const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
+
+  // Usually published before sign-in; this covers starting offline.
+  useEffect(() => {
+    if (!anonymousAccount || anonymousAccount.published) return;
+    const publish = () =>
+      void publishAnonymousAccount(anonymousAccount).catch((err) =>
+        console.warn("[App] Anonymous profile not published yet:", err),
+      );
+    publish();
+    const id = window.setInterval(publish, ANONYMOUS_PUBLISH_RETRY_MS);
+    return () => window.clearInterval(id);
+  }, [anonymousAccount]);
+
   const [walletRestoredForPubkey, setWalletRestoredForPubkey] = useState<
     string | null
   >(null);
@@ -369,6 +399,7 @@ function App() {
   >(null);
   const walletChecking =
     isConnected &&
+    !isAnonymous &&
     !!user?.pubkey &&
     walletCheckExpiredFor !== user.pubkey &&
     (walletRestoredForPubkey !== user.pubkey || !!walletState.loading);
@@ -619,6 +650,12 @@ function App() {
     setScreen("login");
   };
 
+  // Leaving an anonymous account deletes its only key, so ask first.
+  const handleDisconnectClick = () => {
+    if (isAnonymous) setAnonymousDialog("leave");
+    else void handleDisconnect();
+  };
+
   return (
     <div className={`app ${screen === "game" ? "game-mode" : ""}`}>
       {dictionaryError && (
@@ -646,17 +683,20 @@ function App() {
       {screen === "lobby" && (
         <>
           <NavBar
+            key={isAnonymous ? "anonymous" : "account"}
             user={user}
-            onDisconnect={handleDisconnect}
-            onOpenSupportZap={handleOpenCreatorZap}
+            onDisconnect={handleDisconnectClick}
+            anonymousName={anonymousAccount?.name}
+            onKeepAccount={handleKeepAccount}
+            onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             walletConnected={walletReady}
             walletBalance={walletState.balance}
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
             walletType={walletType}
-            onOpenWalletSettings={handleOpenWalletSettings}
-            onOpenProfileSettings={handleOpenProfileSettings}
+            onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
+            onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
@@ -669,7 +709,8 @@ function App() {
             onGameStart={handleGameStart}
             onToast={showToast}
             onZapSent={handleZapSent}
-            onOpenWallet={() => setShowWalletSettings(true)}
+            onOpenWallet={isAnonymous ? undefined : handleOpenWalletSettings}
+            onKeepAccount={isAnonymous ? handleKeepAccount : undefined}
             walletChecking={walletChecking}
             prefillGameId={prefillGameId}
             prefillError={prefillError}
@@ -680,10 +721,13 @@ function App() {
       {screen === "game" && gameSession && (
         <>
           <NavBar
+            key={isAnonymous ? "anonymous" : "account"}
             user={user}
-            onDisconnect={handleDisconnect}
+            onDisconnect={handleDisconnectClick}
+            anonymousName={anonymousAccount?.name}
+            onKeepAccount={handleKeepAccount}
             onBackToLobby={handleBackToLobby}
-            onOpenSupportZap={handleOpenCreatorZap}
+            onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             collapsible
             walletConnected={walletReady}
             walletBalance={walletState.balance}
@@ -691,8 +735,8 @@ function App() {
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
             walletType={walletType}
-            onOpenWalletSettings={handleOpenWalletSettings}
-            onOpenProfileSettings={handleOpenProfileSettings}
+            onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
+            onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
@@ -707,8 +751,8 @@ function App() {
             opponentPubkey={gameSession.opponentPubkey}
             threadRequest={gameSession.threadRequest}
             onToast={showToast}
-            onOpenCreatorZap={handleOpenCreatorZap}
-            onOpenWalletSettings={handleOpenWalletSettings}
+            onOpenCreatorZap={isAnonymous ? undefined : handleOpenCreatorZap}
+            onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenRelayList={handleOpenRelayList}
             onBackToLobby={handleBackToLobby}
             onZapSent={handleZapSent}
@@ -738,6 +782,32 @@ function App() {
           <ProfileSettings
             onClose={handleCloseProfileSettings}
             onToast={showToast}
+          />
+        )}
+
+        {anonymousAccount && anonymousDialog === "keep" && (
+          <KeepAccountModal
+            account={anonymousAccount}
+            onClose={() => setAnonymousDialog(null)}
+            onKept={(name) => {
+              setAnonymousDialog(null);
+              // The menu bar remounts and reads this until relays answer.
+              if (user) user.profile = { name, displayName: name };
+              showToast("This account is yours now.");
+            }}
+          />
+        )}
+
+        {anonymousAccount && anonymousDialog === "leave" && (
+          <LeaveAnonymousModal
+            account={anonymousAccount}
+            onClose={() => setAnonymousDialog(null)}
+            onKeep={handleKeepAccount}
+            onLeave={async () => {
+              setAnonymousDialog(null);
+              await handleDisconnect();
+              clearAnonymousAccount();
+            }}
           />
         )}
       </Suspense>

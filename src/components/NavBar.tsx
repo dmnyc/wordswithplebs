@@ -31,6 +31,7 @@ import {
   TbLogout,
   TbPhoto,
   TbSparkles,
+  TbUserCheck,
   TbUserEdit,
 } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
@@ -51,6 +52,10 @@ interface NavBarProps {
   walletType?: WalletProviderType;
   onOpenWalletSettings?: () => void;
   onOpenProfileSettings?: () => void;
+  /** Set while playing anonymously: the generated name. */
+  anonymousName?: string;
+  /** Turn the anonymous account into a regular one. */
+  onKeepAccount?: () => void;
   onOpenAbout?: () => void;
   onOpenRules?: () => void;
   onShareGame?: () => void;
@@ -91,6 +96,8 @@ export function NavBar({
   walletType,
   onOpenWalletSettings,
   onOpenProfileSettings,
+  anonymousName,
+  onKeepAccount,
   onOpenAbout,
   onOpenRules,
   onShareGame,
@@ -205,7 +212,7 @@ export function NavBar({
       image?: string;
     } | null) || user?.profile;
   const displayName =
-    profile?.displayName || profile?.display_name || profile?.name || "You";
+    profile?.displayName || profile?.display_name || profile?.name || anonymousName || "You";
   const picture = profile?.picture || profile?.image;
   const balanceKnown = walletBalance !== undefined && walletBalance !== null;
   const hasWallet = walletConnected || walletType !== "none";
@@ -352,6 +359,18 @@ export function NavBar({
             )}
 
             <div className="menu-group">
+              {anonymousName && onKeepAccount && (
+                <button
+                  className="menu-item icon-row support"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onKeepAccount();
+                  }}
+                >
+                  <TbUserCheck className="menu-icon" aria-hidden="true" />
+                  Keep this account
+                </button>
+              )}
               {onOpenProfileSettings && (
                 <button
                   className="menu-item icon-row"
@@ -389,7 +408,7 @@ export function NavBar({
                 <TbKey className="menu-icon" aria-hidden="true" />
                 Signer
                 <span className="menu-item-value muted">
-                  {getSignerDisplayLabel(connectionMethod)}
+                  {anonymousName ? "This browser" : getSignerDisplayLabel(connectionMethod)}
                 </span>
               </div>
             </div>
@@ -506,7 +525,7 @@ export function NavBar({
                 }}
               >
                 <TbLogout className="menu-icon" aria-hidden="true" />
-                Disconnect
+                {anonymousName ? "Leave account" : "Disconnect"}
               </button>
             </div>
           </div>

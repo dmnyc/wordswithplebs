@@ -14,6 +14,7 @@ import {
 import Modal from "./Modal";
 import UserAvatar from "./UserAvatar";
 import { fetchProfile } from "../nostr/profiles";
+import { useIsAnonymous } from "../stores/anonymousStore";
 import ThreadComposer from "./ThreadComposer";
 import NoteLink from "./NoteLink";
 import NoteZapForm from "./NoteZapForm";
@@ -118,6 +119,7 @@ export function GameThreadModal({
   onToast,
   focusPostId,
 }: GameThreadModalProps) {
+  const isAnonymous = useIsAnonymous(myPubkey);
   const nostrClientId = useSyncExternalStore(subscribeAppSettings, getDefaultNostrClient);
   const { follows, mute } = useSyncExternalStore(subscribeToModeration, getModeration);
   const noteActions = useSyncExternalStore(subscribeToNoteActions, () =>
@@ -865,21 +867,23 @@ export function GameThreadModal({
 
           {!isSpam && !post.pending && (
             <div className="thread-post-actions">
-              <button
-                type="button"
-                className={`thread-action${replyingHere ? " active" : ""}`}
-                aria-pressed={replyingHere}
-                aria-label={`Reply to ${nameFor(post.pubkey)}`}
-                title="Reply"
-                onClick={() => {
-                  setOpenTray(null);
-                  setComposeTarget(
-                    replyingHere ? null : { kind: "reply", post },
-                  );
-                }}
-              >
-                {replyingHere ? <TbMessageCircleFilled /> : <TbMessageCircle />}
-              </button>
+              {!isAnonymous && (
+                <button
+                  type="button"
+                  className={`thread-action${replyingHere ? " active" : ""}`}
+                  aria-pressed={replyingHere}
+                  aria-label={`Reply to ${nameFor(post.pubkey)}`}
+                  title="Reply"
+                  onClick={() => {
+                    setOpenTray(null);
+                    setComposeTarget(
+                      replyingHere ? null : { kind: "reply", post },
+                    );
+                  }}
+                >
+                  {replyingHere ? <TbMessageCircleFilled /> : <TbMessageCircle />}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -919,7 +923,7 @@ export function GameThreadModal({
                 )}
               </button>
 
-              {!mine && (
+              {!mine && !isAnonymous && (
                 <button
                   type="button"
                   className={`thread-action${zappedByMe ? " lit" : ""}${activeTray === "zap" ? " active" : ""}`}
@@ -972,17 +976,19 @@ export function GameThreadModal({
                       : "Repost"}
                 </span>
               </button>
-              <button
-                type="button"
-                className="thread-repost-choice"
-                onClick={() => {
-                  setOpenTray(null);
-                  setComposeTarget({ kind: "quote", post });
-                }}
-              >
-                <TbQuote aria-hidden />
-                <span>Quote post</span>
-              </button>
+              {!isAnonymous && (
+                <button
+                  type="button"
+                  className="thread-repost-choice"
+                  onClick={() => {
+                    setOpenTray(null);
+                    setComposeTarget({ kind: "quote", post });
+                  }}
+                >
+                  <TbQuote aria-hidden />
+                  <span>Quote post</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -1062,25 +1068,32 @@ export function GameThreadModal({
       expandKey="thread"
       className="game-thread-modal"
       footer={
-        <ThreadComposer
-          mentionCandidates={mentionCandidates}
-          draftKey={composerDraftKey}
-          placeholder={composerPlaceholder}
-          context={
-            composeTarget ? (
-              <>
-                {composeTarget.kind === "quote" ? "Quoting " : "Replying to "}
-                <strong>{nameFor(composeTarget.post.pubkey)}</strong>:{" "}
-                {composeTarget.post.content.slice(0, 80)}
-              </>
-            ) : undefined
-          }
-          onCancelContext={composeTarget ? () => setComposeTarget(null) : undefined}
-          disabled={!gameContext && composeTarget?.kind !== "quote"}
-          autoFocus={Boolean(composeTarget)}
-          onPost={handlePost}
-          onPosted={() => setComposeTarget(null)}
-        />
+        isAnonymous ? (
+          <p className="thread-anonymous-note">
+            Anonymous players can&apos;t chat. To join in, choose Keep this
+            account from the menu.
+          </p>
+        ) : (
+          <ThreadComposer
+            mentionCandidates={mentionCandidates}
+            draftKey={composerDraftKey}
+            placeholder={composerPlaceholder}
+            context={
+              composeTarget ? (
+                <>
+                  {composeTarget.kind === "quote" ? "Quoting " : "Replying to "}
+                  <strong>{nameFor(composeTarget.post.pubkey)}</strong>:{" "}
+                  {composeTarget.post.content.slice(0, 80)}
+                </>
+              ) : undefined
+            }
+            onCancelContext={composeTarget ? () => setComposeTarget(null) : undefined}
+            disabled={!gameContext && composeTarget?.kind !== "quote"}
+            autoFocus={Boolean(composeTarget)}
+            onPost={handlePost}
+            onPosted={() => setComposeTarget(null)}
+          />
+        )
       }
     >
       <div className="thread-toolbar">

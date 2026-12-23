@@ -59,6 +59,8 @@ interface LobbyProps {
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onZapSent?: () => void;
   onOpenWallet?: () => void;
+  /** Set while playing anonymously. */
+  onKeepAccount?: () => void;
   /** Still restoring the user's saved wallet: show a caption, not the setup prompt. */
   walletChecking?: boolean;
   prefillGameId?: string | null;
@@ -70,6 +72,7 @@ export function Lobby({
   onToast,
   onZapSent,
   onOpenWallet,
+  onKeepAccount,
   walletChecking = false,
   prefillGameId,
   prefillError,
@@ -95,6 +98,8 @@ export function Lobby({
       /* private mode: hide for this visit only */
     }
   };
+  // Comes back on the next visit: losing the account is worth a reminder.
+  const [anonymousPromptDismissed, setAnonymousPromptDismissed] = useState(false);
   const [joinGameId, setJoinGameId] = useState("");
   const [joinOpponent, setJoinOpponent] = useState("");
   const [showJoinForm, setShowJoinForm] = useState(false);
@@ -767,6 +772,30 @@ export function Lobby({
               <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
             </svg>
             Set Up Wallet
+          </button>
+        </div>
+      )}
+
+      {onKeepAccount && !anonymousPromptDismissed && (
+        <div className="wallet-prompt anonymous-prompt">
+          <button
+            type="button"
+            className="wallet-prompt-close"
+            onClick={() => setAnonymousPromptDismissed(true)}
+            aria-label="Dismiss"
+            title="You can still keep this account from the menu."
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+          <p className="wallet-prompt-title">You&apos;re playing anonymously</p>
+          <p className="wallet-prompt-desc">
+            This account lives only in this browser. Keep it to save your games,
+            zap, and chat.
+          </p>
+          <button className="wallet-prompt-btn" onClick={onKeepAccount}>
+            Keep this account
           </button>
         </div>
       )}

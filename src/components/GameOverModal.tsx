@@ -43,7 +43,7 @@ interface GameOverModalProps {
   resultImage?: { src: string; alt: string } | null;
   resultImageStatus?: ImageStatus;
   onUploadResultImage?: () => Promise<MediaAttachment>;
-  onOpenCreatorZap: () => void;
+  onOpenCreatorZap?: () => void;
   onOpenWalletSettings?: () => void;
   leaderboardEnabled: boolean;
   onToggleLeaderboard: (enabled: boolean) => void;
@@ -563,15 +563,17 @@ export function GameOverModal({
         </div>
       ) : null}
 
-      <div className="gameover-creator">
-        <button
-          className="gameover-creator-btn"
-          type="button"
-          onClick={onOpenCreatorZap}
-        >
-          If you enjoyed this game, you can also zap to support it.
-        </button>
-      </div>
+      {onOpenCreatorZap && (
+        <div className="gameover-creator">
+          <button
+            className="gameover-creator-btn"
+            type="button"
+            onClick={onOpenCreatorZap}
+          >
+            If you enjoyed this game, you can also zap to support it.
+          </button>
+        </div>
+      )}
     </Modal>
   );
 }

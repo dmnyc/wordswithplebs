@@ -2,6 +2,7 @@
  * Per-note engagement in game threads: fetching/aggregating reactions (NIP-25),
  * zaps (NIP-57), and reposts (NIP-18), plus publishing reposts and quote posts.
  */
+import { assertCanWritePosts } from "../stores/anonymousStore";
 import { imetaTag, type MediaAttachment } from "./moveCardPost";
 import { nip19 } from "nostr-tools";
 import {
@@ -470,6 +471,7 @@ export async function publishQuotePost(options: {
   media?: MediaAttachment[];
 }): Promise<{ eventId?: string; relays: string[] }> {
   const selfPubkey = getCurrentUser()?.pubkey;
+  assertCanWritePosts(selfPubkey);
   const [readRelays, hintFor] = await Promise.all([
     fetchUserReadRelays(options.target.pubkey).catch(() => [] as string[]),
     writeRelayHints([options.target.pubkey]),

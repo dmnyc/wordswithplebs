@@ -2112,7 +2112,12 @@ export async function publishNip65RelayList(
  */
 export async function publishNewAccountProfile(
   displayName: string,
-  options: { signer: NDKSigner; additionalRelays?: string[] },
+  options: {
+    signer: NDKSigner;
+    additionalRelays?: string[];
+    /** Profile fields besides the name. */
+    fields?: Record<string, unknown>;
+  },
 ): Promise<void> {
   const trimmed = displayName.trim();
   if (!trimmed) return;
@@ -2123,6 +2128,7 @@ export async function publishNewAccountProfile(
   event.content = JSON.stringify({
     display_name: trimmed,
     name: trimmed,
+    ...options.fields,
   });
   event.tags = [];
 

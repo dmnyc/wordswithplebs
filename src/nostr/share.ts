@@ -1,3 +1,4 @@
+import { assertCanWritePosts } from "../stores/anonymousStore";
 import { imetaTag, type MediaAttachment } from "./moveCardPost";
 import { nip19 } from "nostr-tools";
 import {
@@ -984,6 +985,7 @@ export async function publishThreadReply(options: {
 }): Promise<{ eventId?: string; relays: string[]; tags: string[][] }> {
   const { text, parent } = options;
   const self = getCurrentUser()?.pubkey;
+  assertCanWritePosts(self);
   const gameAddress = options.gameAddress ?? gameAddressOf(parent.tags);
   const gameId =
     options.gameId ?? gameIdFromAddress(gameAddress) ?? findGameIdForThreadRoot(rootOf(parent).id);
