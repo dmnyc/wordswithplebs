@@ -187,7 +187,7 @@ export function detectSignerEnvironment(
     nip07Subtitle =
       "Open in Amethyst, Nostur, or iOS Safari with Shack or Nostash";
   } else {
-    nip07Subtitle = "Sidecar, Alby, or another extension";
+    nip07Subtitle = "Sidecar, Alby, and others";
   }
 
   const nip07ConnectingText = isInClientBrowser
