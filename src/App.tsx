@@ -1,4 +1,12 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useSyncExternalStore,
+  lazy,
+  Suspense,
+} from "react";
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
@@ -24,6 +32,7 @@ import {
   stopUserGamesSync,
 } from "./stores/userGamesStore";
 import { clearGamestrCache } from "./nostr/gamestr";
+import { getLateSignerAnswers, subscribeToLateSignerAnswers } from "./nostr/signerCheck";
 import { getZapAnimationEnabled } from "./settings/appSettings";
 import { otherPlayer } from "./utils/otherPlayer";
 import "./index.css";
@@ -342,6 +351,13 @@ function App() {
     }
   }, [isConnected, screen, prefillGameId]);
 
+  // Reads wait for the signer to confirm the account. When it answers only
+  // after they gave up, the effects that start them run again.
+  const lateSignerAnswers = useSyncExternalStore(
+    subscribeToLateSignerAnswers,
+    getLateSignerAnswers,
+  );
+
   useEffect(() => {
     if (!isConnected || !user?.pubkey) {
       setWalletRestoredForPubkey(null);
@@ -359,7 +375,7 @@ function App() {
     return () => {
       canceled = true;
     };
-  }, [isConnected, restoreWalletForUser, user?.pubkey]);
+  }, [isConnected, restoreWalletForUser, user?.pubkey, lateSignerAnswers]);
 
   // True from sign-in until the saved-wallet restore has finished, so the UI
   // can say it's looking instead of asking a returning user to set one up.
@@ -549,7 +565,7 @@ function App() {
       stopSubscriptions();
       stopUserGamesSync();
     };
-  }, [isConnected, user?.pubkey]);
+  }, [isConnected, user?.pubkey, lateSignerAnswers]);
 
   const handleConnected = () => {
     setScreen("lobby");

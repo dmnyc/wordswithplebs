@@ -1,4 +1,5 @@
 import { hashtagTags } from "./threadReply";
+import { beginSignerCheck, endSignerCheck } from "./signerCheck";
 import NDK, {
   NDKEvent,
   NDKFilter,
@@ -363,7 +364,12 @@ export async function ensureNDK(): Promise<NDK> {
 /**
  * Connect to NIP-07 browser extension (Sidecar, Alby, etc.)
  */
-export async function connectWithNip07(): Promise<NDKUser> {
+export async function connectWithNip07(
+  options: {
+    /** The remembered account already on screen; reads wait for the signer to confirm it. */
+    restoring?: string;
+  } = {},
+): Promise<NDKUser> {
   const ndk = getNDK();
 
   if (typeof window === "undefined" || !window.nostr) {
@@ -378,8 +384,20 @@ export async function connectWithNip07(): Promise<NDKUser> {
   ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
 
   // Add timeout to signer.user() which calls out to NIP-07 extension
+  const asked = signer.user();
+  if (options.restoring) {
+    const check = beginSignerCheck(options.restoring);
+    asked.then(
+      (answered) => check.answer(answered.pubkey),
+      () => check.fail(),
+    );
+    // An answer after this still counts, for someone slow to approve the card.
+    setTimeout(() => check.fail(), NIP07_SIGNER_TIMEOUT);
+  } else {
+    endSignerCheck();
+  }
   const user = await withTimeout(
-    signer.user(),
+    asked,
     NIP07_SIGNER_TIMEOUT,
     "NIP-07 signer connection",
   );
@@ -1386,6 +1404,7 @@ export function getConnectedRelayUrls(): string[] {
  * Disconnect from relays
  */
 export function disconnect(): void {
+  endSignerCheck();
   if (ndkInstance) {
     // NDK doesn't have a direct disconnect, but we can clear our references
     currentUser = null;

@@ -115,6 +115,10 @@ interface WalletOptionCardProps {
   disabled?: boolean;
 }
 
+/** The signer declined to encrypt the connection string for this browser. */
+const NWC_NOT_SAVED =
+  "NWC wallet connected for this session only. Your signer didn't encrypt it, so it wasn't saved in this browser.";
+
 function WalletOptionCard({
   icon,
   iconClass,
@@ -1891,9 +1895,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoading(true);
       setLoadingAction("connecting-nwc");
       setError(null);
-      await connectNwcWallet(trimmed);
+      const { saved } = await connectNwcWallet(trimmed);
       setNwcUriInput("");
-      setBackupStatus("NWC wallet connected");
+      setBackupStatus(saved ? "NWC wallet connected" : NWC_NOT_SAVED);
       onToast?.("NWC wallet connected", "success");
       setView("main");
       if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
@@ -1913,8 +1917,13 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoading(true);
       setLoadingAction(`restoring-nwc:${backup.id}`);
       setError(null);
-      await connectNwcWallet(backup.uri, { name: backup.walletName });
-      setBackupStatus(`NWC wallet restored from ${backup.sourceApp}`);
+      const { saved } = await connectNwcWallet(backup.uri, {
+        name: backup.walletName,
+        ciphertext: backup.ciphertext,
+      });
+      setBackupStatus(
+        saved ? `NWC wallet restored from ${backup.sourceApp}` : NWC_NOT_SAVED,
+      );
       onToast?.(`Restored NWC wallet from ${backup.sourceApp}`, "success");
       setView("main");
       if (addingSecond) void offerAddressUpdate(WalletKind.NWC);

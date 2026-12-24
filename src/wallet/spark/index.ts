@@ -16,6 +16,7 @@ import type {
 } from "@breeztech/breez-sdk-spark/web";
 import {
   saveMnemonic,
+  saveMnemonicCiphertext,
   loadMnemonic,
   hasMnemonic,
   deleteMnemonic,
@@ -772,12 +773,15 @@ export async function importAndConnectWallet(
   pubkey: string,
   mnemonic: string,
   apiKey: string,
+  /** The same mnemonic already encrypted to the user, to skip a signer request. */
+  ciphertext?: string,
 ): Promise<boolean> {
   if (!validateMnemonic(mnemonic)) {
     throw new Error("Invalid mnemonic phrase");
   }
 
-  await saveMnemonic(pubkey, mnemonic);
+  if (ciphertext) saveMnemonicCiphertext(pubkey, ciphertext);
+  else await saveMnemonic(pubkey, mnemonic);
 
   try {
     await initializeSdk(pubkey, mnemonic, apiKey);
