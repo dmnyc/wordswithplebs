@@ -16,6 +16,9 @@ import type {
 } from "@breeztech/breez-sdk-spark/web";
 import {
   saveMnemonic,
+  saveMnemonicCiphertext,
+  getStoredMnemonic,
+  setStoredMnemonic,
   loadMnemonic,
   hasMnemonic,
   deleteMnemonic,
@@ -48,6 +51,27 @@ let _sparkLoading = false;
 let _lightningAddress: string | null = null;
 let _recentPayments: SparkPayment[] = [];
 let _hasSynced = false;
+/** The first sync gave up, so the balance is unknown rather than on its way. */
+let _syncFailed = false;
+/**
+ * Whether this session has downloaded the payment history. Tracked apart from
+ * `_hasSynced`: the SDK saves the balance first, and after a reload it can
+ * report "synced" with none of the payments saved.
+ */
+export type SparkHistorySync = "syncing" | "synced" | "failed";
+let _historySync: SparkHistorySync = "syncing";
+/** Goes up whenever the saved payments may have changed. */
+let _historyVersion = 0;
+let _firstSync: { sdk: BreezSdk; promise: Promise<void> } | null = null;
+/** How long the first sync may take before the wallet counts as unreachable. */
+const FIRST_SYNC_MAX_MS = 30_000;
+/**
+ * How long the payment history may take. The SDK downloads it 50 payments at a
+ * time, oldest first, so a wallet with years of them needs minutes.
+ */
+const HISTORY_SYNC_MAX_MS = 600_000;
+/** Waits before each attempt, for a sync that fails outright. */
+const FIRST_SYNC_ATTEMPTS_MS = [0, 3_000, 8_000];
 
 function notifyListeners() {
   stateListeners.forEach((listener) => {
@@ -352,6 +376,9 @@ export function getSparkState() {
     loading: _sparkLoading,
     lightningAddress: _lightningAddress,
     recentPayments: _recentPayments,
+    syncFailed: _syncFailed,
+    historySync: _historySync,
+    historyVersion: _historyVersion,
   };
 }
 
@@ -475,6 +502,7 @@ async function setupEventListener(): Promise<void> {
         case "paymentMetadataUpdated": {
           const payment = mapSdkPayment(event.payment);
           upsertRecentPayment(payment);
+          _historyVersion++;
           if (event.type === "paymentSucceeded") {
             refreshBalanceInternal();
           }
@@ -482,9 +510,7 @@ async function setupEventListener(): Promise<void> {
           break;
         }
         case "synced": {
-          _hasSynced = true;
-          refreshBalanceInternal();
-          refreshUserSettingsInternal();
+          void markSynced();
           break;
         }
         case "lightningAddressChanged": {
@@ -519,6 +545,71 @@ async function setupEventListener(): Promise<void> {
   _eventListenerId = await _sdkInstance.addEventListener(listener);
 }
 
+/** A full sync the app asked for has finished, payments included. */
+async function markHistorySynced(): Promise<void> {
+  _historySync = "synced";
+  await markSynced();
+}
+
+async function markSynced(): Promise<void> {
+  _hasSynced = true;
+  _syncFailed = false;
+  _historyVersion++;
+  await Promise.all([refreshBalanceInternal(), refreshUserSettingsInternal()]);
+}
+
+/**
+ * Sync a wallet this session hasn't synced yet. On a new device its balance is
+ * and history are unknown until then, so this keeps trying, and says so if it
+ * can't. A sync that finishes after that still counts.
+ */
+function startFirstSync(): Promise<void> {
+  const sdk = _sdkInstance;
+  if (!sdk || _historySync === "synced") return Promise.resolve();
+  if (_firstSync?.sdk === sdk) return _firstSync.promise;
+
+  _syncFailed = false;
+  _historySync = "syncing";
+  notifyListeners();
+  const waiting = () => _sdkInstance === sdk && _historySync !== "synced";
+  const giveUp = () => {
+    if (_firstSync !== mine) return;
+    _firstSync = null; // the next try starts afresh
+    if (!waiting()) return;
+    if (!_hasSynced) _syncFailed = true;
+    _historySync = "failed";
+    notifyListeners();
+  };
+  // With the balance in, the rest of a long history may take its time.
+  const balanceTimer = setTimeout(() => {
+    if (!_hasSynced) giveUp();
+  }, FIRST_SYNC_MAX_MS);
+  const historyTimer = setTimeout(giveUp, HISTORY_SYNC_MAX_MS);
+  const run = async () => {
+    for (const wait of FIRST_SYNC_ATTEMPTS_MS) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if (!waiting()) return;
+      try {
+        await sdk.syncWallet({});
+        if (_sdkInstance === sdk) await markHistorySynced();
+        return;
+      } catch (e) {
+        console.warn("[Spark] First sync failed:", e);
+      }
+    }
+  };
+  const mine = {
+    sdk,
+    promise: run().finally(() => {
+      clearTimeout(balanceTimer);
+      clearTimeout(historyTimer);
+      giveUp();
+    }),
+  };
+  _firstSync = mine;
+  return mine.promise;
+}
+
 /**
  * Internal balance refresh - NEVER use ensureSynced: true (causes 30+ second hangs)
  */
@@ -546,6 +637,10 @@ async function refreshBalanceInternal(): Promise<void> {
     notifyListeners();
   } catch (error) {
     console.error("[Spark] Failed to refresh balance:", error);
+    if (_hasSynced && _walletBalance === null) {
+      _syncFailed = true;
+      notifyListeners();
+    }
   }
 }
 
@@ -685,19 +780,8 @@ export async function initializeSdk(
     console.log("[Spark] SDK initialized, starting background sync...");
     notifyListeners();
 
-    // Background sync - don't await, cap at 10s
-    withTimeout(_sdkInstance.syncWallet({}), 10000, "Background sync")
-      .then(() => {
-        console.log("[Spark] Background sync completed");
-        _hasSynced = true;
-        refreshBalanceInternal();
-        refreshUserSettingsInternal();
-      })
-      .catch(() => {
-        console.warn(
-          "[Spark] Background sync failed/timed out, will retry on next action",
-        );
-      });
+    // Background sync - don't await
+    void startFirstSync();
 
     // Fetch lightning address in background
     fetchLightningAddress().catch(() => {});
@@ -772,17 +856,24 @@ export async function importAndConnectWallet(
   pubkey: string,
   mnemonic: string,
   apiKey: string,
+  /** The same mnemonic already encrypted to the user, to skip a signer request. */
+  ciphertext?: string,
 ): Promise<boolean> {
   if (!validateMnemonic(mnemonic)) {
     throw new Error("Invalid mnemonic phrase");
   }
 
-  await saveMnemonic(pubkey, mnemonic);
+  const before = getStoredMnemonic(pubkey);
+  if (ciphertext) saveMnemonicCiphertext(pubkey, ciphertext);
+  else await saveMnemonic(pubkey, mnemonic);
 
   try {
     await initializeSdk(pubkey, mnemonic, apiKey);
   } catch (error) {
-    deleteMnemonic(pubkey);
+    // Put back a wallet that was already saved here. One from an online backup
+    // stays saved, so it can be tried again without another signer request.
+    if (before !== null) setStoredMnemonic(pubkey, before);
+    else if (!ciphertext) deleteMnemonic(pubkey);
     throw error;
   }
 
@@ -821,6 +912,10 @@ export async function disconnectWallet(): Promise<void> {
     _lightningAddress = null;
     _recentPayments = [];
     _hasSynced = false;
+    _syncFailed = false;
+    _historySync = "syncing";
+    _historyVersion++;
+    _firstSync = null;
     notifyListeners();
   }
 }
@@ -896,8 +991,12 @@ export async function getSparkBalance(
   if (forceSync) {
     try {
       console.log("[Spark] Force syncing wallet...");
-      await withTimeout(_sdkInstance.syncWallet({}), 10000, "Force sync");
-      _hasSynced = true;
+      await withTimeout<unknown>(
+        _historySync === "synced" ? _sdkInstance.syncWallet({}) : startFirstSync(),
+        10000,
+        "Force sync",
+      );
+      _historyVersion++;
       console.log("[Spark] Sync complete");
     } catch (e) {
       console.warn("[Spark] Force sync failed/timed out:", e);
@@ -1398,7 +1497,8 @@ export async function deleteLightningAddress(): Promise<void> {
 }
 
 /**
- * List recent payments (both BTC and Spark tokens like USDB)
+ * List recent payments (both BTC and Spark tokens like USDB). Throws when they
+ * can't be read, so that never looks like an empty history.
  */
 export async function listSparkPayments(
   options: { limit?: number; offset?: number } = {},
@@ -1418,7 +1518,7 @@ export async function listSparkPayments(
     return (response?.payments || []).map(mapSdkPayment);
   } catch (error) {
     console.error("[Spark] Failed to list payments:", error);
-    return _recentPayments;
+    throw error;
   }
 }
 

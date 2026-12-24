@@ -1,9 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import {
-  NDKNip07Signer,
-  NDKRelayAuthPolicies,
-  type NDKUser,
-} from "@nostr-dev-kit/ndk";
+import type { NDKUser } from "@nostr-dev-kit/ndk";
 import {
   initializeNDK,
   getNDK,
@@ -189,12 +185,7 @@ export function useNostr(): UseNostrReturn {
         // Initialize NDK (non-blocking)
         await initializeNDK();
 
-        // Attach NIP-07 signer & NIP-42 auth policy right away so signing/auth works immediately
-        const ndk = getNDK();
-        ndk.signer = new NDKNip07Signer();
-        ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
-
-        const quickUser = ndk.getUser({ pubkey: storedPubkey });
+        const quickUser = getNDK().getUser({ pubkey: storedPubkey });
         setCurrentUser(quickUser);
 
         // Start loading user's NIP-65 read + write relays immediately
@@ -208,8 +199,10 @@ export function useNostr(): UseNostrReturn {
           setConnecting(false);
         }
 
-        // Verify with extension in background (don't block UI)
-        connectWithNip07()
+        // Attach the signer and verify with it in the background (don't block
+        // the UI). Only here: attaching one asks the extension for the public
+        // key, so doing it twice would show two cards.
+        connectWithNip07({ restoring: storedPubkey })
           .then((verifiedUser) => {
             if (!canceled && verifiedUser.pubkey !== storedPubkey) {
               // Pubkey changed (different extension account), update

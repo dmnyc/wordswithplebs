@@ -243,7 +243,16 @@ const CARD_SAMPLES: [string, () => Promise<Blob>][] = [
       renderChallengeCard({
         challenger: { name: "Daniel", picture: PIC_DANIEL },
         opponent: { name: "Seth", picture: PIC_SETH },
-        opening: { kind: "move", word: "RELAY", points: 44, bonus: true },
+        opening: { kind: "move", word: "RELAY", points: 44, bonus: true, bonusWords: ["RELAY"] },
+      }),
+  ],
+  [
+    "Challenge, opened with a Zapathon",
+    () =>
+      renderChallengeCard({
+        challenger: { name: "Daniel", picture: PIC_DANIEL },
+        opponent: { name: "Seth", picture: PIC_SETH },
+        opening: { kind: "move", word: "SLINGER", points: 66, bingo: true },
       }),
   ],
   [
@@ -397,7 +406,7 @@ function MoveCards() {
         walletConnected
         zapsDisabled={false}
         shareText={buildTurnShareText(
-          { word: SAMPLES[0].word, points: SAMPLES[0].points, isFirstMove: false, kind: "move" },
+          { ...SAMPLES[0], isFirstMove: false, kind: "move" },
           { opponentNpub: DEMO_NPUB, opponentLabel: SAMPLES[0].opponentName, gameLink: DEMO_LINK },
         )}
         gameLink={DEMO_LINK}

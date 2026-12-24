@@ -84,6 +84,35 @@
     margin: 0;
 }
 
+.wallet-empty > p {
+    margin: 0 0 10px;
+}
+
+.wallet-history-retry {
+    font-style: normal;
+}
+
+.wallet-unreachable {
+    color: #b5b5b5;
+    font-size: 14px;
+}
+
+.wallet-unreachable p {
+    margin: 0 0 12px;
+    text-wrap: pretty;
+}
+
+.wallet-unreachable .wallet-unreachable-title {
+    margin-bottom: 4px;
+    color: #f2f2f2;
+    font-weight: 700;
+}
+
+.wallet-unreachable-actions {
+    display: flex;
+    gap: 8px;
+}
+
 .wallet-list {
     display: flex;
     flex-direction: column;

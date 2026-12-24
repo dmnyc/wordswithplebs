@@ -101,6 +101,8 @@ export interface WalletState {
   stableBalanceActive?: boolean;
   error?: string;
   loading?: boolean;
+  /** The active wallet couldn't be reached and its balance is unknown. */
+  unreachable?: boolean;
   activeWallet?: Wallet | null;
   wallets?: Wallet[];
 }

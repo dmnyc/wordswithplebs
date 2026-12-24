@@ -162,6 +162,10 @@ export class DummyNostrRelay {
   public reqDelayMs = 0;
   /** Refuse every event with this reason (simulates a paid relay). */
   public refuseWith: string | null = null;
+  private frozen = new Set<NodeSocket>();
+  /** Clients must sign in (NIP-42) before sending events. */
+  public requireAuth = false;
+  private authed = new Set<NodeSocket>();
   /** How many events were sent here, accepted or not. */
   public receivedEvents = 0;
 
@@ -174,13 +178,30 @@ export class DummyNostrRelay {
     }
     if (!Array.isArray(parsed) || parsed.length < 2) return;
 
+    if (this.frozen.has(socket)) return;
+
     const [type, ...rest] = parsed;
+
+    if (type === "AUTH") {
+      const event = rest[0] as StoredRelayEvent;
+      const ok = event?.kind === 22242 && verifyEvent(event as VerifiedEvent);
+      if (ok) this.authed.add(socket);
+      sendWsText(socket, JSON.stringify(["OK", event?.id, ok, ""]));
+      return;
+    }
 
     if (type === "EVENT") {
       const event = rest[0] as StoredRelayEvent;
       if (!event || typeof event.id !== "string") return;
 
       this.receivedEvents += 1;
+      if (this.requireAuth && !this.authed.has(socket)) {
+        sendWsText(
+          socket,
+          JSON.stringify(["OK", event.id, false, "auth-required: sign in first"]),
+        );
+        return;
+      }
       if (this.refuseWith) {
         sendWsText(
           socket,
@@ -258,6 +279,17 @@ export class DummyNostrRelay {
     }
   }
 
+  /**
+   * Stop answering on every open connection without closing it, as when a
+   * laptop sleeps or a network changes. New connections work normally.
+   */
+  freezeOpenConnections(): void {
+    for (const socket of this.sockets) {
+      this.frozen.add(socket);
+      this.subscriptions.get(socket)?.clear();
+    }
+  }
+
   async start(): Promise<string> {
     const httpModName = "node:http";
     const cryptoModName = "node:crypto";
@@ -301,6 +333,7 @@ export class DummyNostrRelay {
 
       this.sockets.add(socket);
       this.subscriptions.set(socket, new Map());
+      if (this.requireAuth) sendWsText(socket, JSON.stringify(["AUTH", "challenge"]));
 
       let buffer: Uint8Array =
         head && head.length > 0 ? new Uint8Array(head) : new Uint8Array(0);
