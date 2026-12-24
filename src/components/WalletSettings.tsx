@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useWallet } from "../hooks/useWallet";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import AmountInput from "./AmountInput";
@@ -26,6 +26,9 @@ import {
 } from "../wallet/nwc";
 import {
   getSparkLightningAddress,
+  getSparkState,
+  isSparkInitialized,
+  subscribeToSparkState,
   checkLightningAddressAvailable,
   registerLightningAddress,
   deleteLightningAddress,
@@ -91,6 +94,11 @@ import "./WalletSettings.css";
 import Shimmer from "./motion/Shimmer";
 import ZapKindBadge from "./ZapKindBadge";
 import { opponentsOf, zapKindOf } from "../utils/zapKind";
+
+/** How often the list is read again while a first sync is bringing payments in. */
+const HISTORY_POLL_MS = 3000;
+const readSparkHistorySync = () => getSparkState().historySync;
+const readSparkHistoryVersion = () => getSparkState().historyVersion;
 
 interface WalletSettingsProps {
   onClose: () => void;
@@ -1138,6 +1146,15 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [backupCalloutDismissed, setBackupCalloutDismissed] = useState(false);
   const [refreshingWallet, setRefreshingWallet] = useState(false);
   const loadingTxRef = useRef<string | null>(null);
+  /** The payments changed during a load, so load once more after it. */
+  const reloadOwedRef = useRef(false);
+  const refreshHistoryRef = useRef<() => Promise<void>>(async () => {});
+  /** Payments are on screen that haven't been matched to zaps yet. */
+  const enrichOwedRef = useRef(false);
+  const transactionsRef = useRef(transactions);
+  transactionsRef.current = transactions;
+  const sparkHistorySync = useSyncExternalStore(subscribeToSparkState, readSparkHistorySync);
+  const sparkHistoryVersion = useSyncExternalStore(subscribeToSparkState, readSparkHistoryVersion);
   const enrichmentGenRef = useRef(0);
   const inFlightProfilesRef = useRef<Set<string>>(new Set());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1237,6 +1254,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const isBCActive = !activeWallet && bitcoinConnectConnected;
   const isNwcActive = activeWallet?.kind === WalletKind.NWC;
   const isSparkActive = activeWallet?.kind === WalletKind.SPARK;
+  const historySyncing = isSparkActive && sparkHistorySync === "syncing";
+  const historySyncFailed = isSparkActive && sparkHistorySync === "failed";
   const hasConnectedWallet = Boolean(activeWallet || bitcoinConnectConnected);
   const canShowHistory =
     isSparkActive ||
@@ -1252,6 +1271,37 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const activeWalletKey = activeWallet?.id || (bitcoinConnectConnected ? "bc" : "");
   const activeWalletKeyRef = useRef(activeWalletKey);
   activeWalletKeyRef.current = activeWalletKey;
+
+  // Match payments to kind 9735 zap receipts from relays in the background, so
+  // history renders immediately and pfps/handles/messages fill in live.
+  const enrichFromRelays = useCallback((list: Transaction[], forceRefresh: boolean) => {
+    const myPubkey = getCurrentUser()?.pubkey;
+    if (!myPubkey || list.length === 0) return;
+    enrichOwedRef.current = false;
+    const gen = ++enrichmentGenRef.current;
+    setEnrichingZaps(true);
+    enrichTransactionsWithZapReceipts(myPubkey, list, { forceRefresh })
+      .then((enriched) => {
+        if (gen !== enrichmentGenRef.current) return;
+        const byId = new Map(enriched.map((t) => [t.id, t]));
+        setTransactions((prev) =>
+          prev.map((tx) => {
+            const next = byId.get(tx.id);
+            if (!next) return tx;
+            return {
+              ...tx,
+              zapPubkey: tx.zapPubkey || next.zapPubkey,
+              zapComment: tx.zapComment || next.zapComment,
+              zapGameId: tx.zapGameId || next.zapGameId,
+            };
+          }),
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (gen === enrichmentGenRef.current) setEnrichingZaps(false);
+      });
+  }, []);
 
   // Load transactions (and progressively enrich with Nostr kind 9735 zap receipts)
   const loadTransactions = useCallback(
@@ -1283,49 +1333,68 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         }
         setHasMoreTransactions(result.hasMore);
 
-        // Enrich with kind 9735 zap receipts from relays in the background so
-        // history renders immediately and pfps/handles/messages fill in live.
-        const myPubkey = getCurrentUser()?.pubkey;
-        if (myPubkey && result.transactions.length > 0) {
-          const gen = ++enrichmentGenRef.current;
-          setEnrichingZaps(true);
-          enrichTransactionsWithZapReceipts(myPubkey, result.transactions, {
-            forceRefresh: forceRefreshReceipts,
-          })
-            .then((enriched) => {
-              if (gen !== enrichmentGenRef.current) return;
-              const byId = new Map(enriched.map((t) => [t.id, t]));
-              setTransactions((prev) =>
-                prev.map((tx) => {
-                  const next = byId.get(tx.id);
-                  if (!next) return tx;
-                  return {
-                    ...tx,
-                    zapPubkey: tx.zapPubkey || next.zapPubkey,
-                    zapComment: tx.zapComment || next.zapComment,
-                    zapGameId: tx.zapGameId || next.zapGameId,
-                  };
-                }),
-              );
-            })
-            .catch(() => {})
-            .finally(() => {
-              if (gen === enrichmentGenRef.current) {
-                setEnrichingZaps(false);
-              }
-            });
-        }
+        enrichFromRelays(result.transactions, forceRefreshReceipts);
       } catch (e) {
         console.error("Failed to load transactions:", e);
       } finally {
         if (loadingTxRef.current === walletKey) {
           loadingTxRef.current = null;
           setLoadingTransactions(false);
+          if (reloadOwedRef.current) void refreshHistoryRef.current();
         }
       }
     },
-    [transactions.length],
+    [transactions.length, enrichFromRelays],
   );
+
+  // Read the history again in place: everything already listed stays, with its
+  // zap details, and new payments join it. Only for a Spark wallet that is
+  // already open: this runs by itself, so it must never reconnect one, which
+  // can put a request in front of the player's signer.
+  const refreshHistory = useCallback(async () => {
+    const walletKey = activeWalletKeyRef.current;
+    if (loadingTxRef.current === walletKey) {
+      reloadOwedRef.current = true;
+      return;
+    }
+    loadingTxRef.current = walletKey;
+    try {
+      do {
+        reloadOwedRef.current = false;
+        if (!isSparkInitialized()) return;
+        const shown = transactionsRef.current;
+        const result = await getTransactionHistory({
+          limit: Math.max(TRANSACTIONS_PER_PAGE, shown.length),
+        });
+        if (activeWalletKeyRef.current !== walletKey) return;
+        if (result.failed) return; // keep what's already shown
+        setHistoryFailed(false);
+        const before = new Map(transactionsRef.current.map((t) => [t.id, t]));
+        const next = result.transactions.map((tx) => {
+          const old = before.get(tx.id);
+          if (!old) return tx;
+          return {
+            ...tx,
+            zapPubkey: tx.zapPubkey || old.zapPubkey,
+            zapComment: tx.zapComment || old.zapComment,
+            zapGameId: tx.zapGameId || old.zapGameId,
+          };
+        });
+        if (next.some((tx) => !before.has(tx.id))) enrichOwedRef.current = true;
+        setTransactions(next);
+        setHasMoreTransactions(result.hasMore);
+        // Match zaps once the payments are all in, not on every page of them.
+        if (enrichOwedRef.current && getSparkState().historySync !== "syncing") {
+          enrichFromRelays(next, false);
+        }
+      } while (reloadOwedRef.current);
+    } catch (e) {
+      console.error("Failed to refresh transactions:", e);
+    } finally {
+      if (loadingTxRef.current === walletKey) loadingTxRef.current = null;
+    }
+  }, [enrichFromRelays]);
+  refreshHistoryRef.current = refreshHistory;
 
   // Auto-load history whenever the wallet home view is active with a connected wallet
   const shownWalletKeyRef = useRef(activeWalletKey);
@@ -1350,6 +1419,18 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setHasMoreTransactions(false);
     }
   }, [view, activeWalletKey, canShowHistory]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Spark downloads its payments after it opens, and new ones arrive while
+  // this is open. Follow both.
+  const followSparkHistory = isSparkActive && view === "main";
+  useEffect(() => {
+    if (followSparkHistory) void refreshHistory();
+  }, [followSparkHistory, sparkHistoryVersion, sparkHistorySync, refreshHistory]);
+  useEffect(() => {
+    if (!followSparkHistory || !historySyncing) return;
+    const timer = window.setInterval(() => void refreshHistory(), HISTORY_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [followSparkHistory, historySyncing, refreshHistory]);
 
   // Hydrate cached profiles immediately, then fetch missing profiles for zap transactions
   useEffect(() => {
@@ -2663,11 +2744,19 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 <div className="wallet-activity-section">
                   <div className="wallet-activity-header">
                     <h3>Activity</h3>
-                    {enrichingZaps && (
+                    {transactions.length > 0 && historySyncing ? (
+                      <span className="wallet-activity-syncing" role="status">
+                        Syncing history, oldest first&hellip;
+                      </span>
+                    ) : transactions.length > 0 && historySyncFailed ? (
+                      <span className="wallet-activity-syncing" role="status">
+                        Some activity may be missing
+                      </span>
+                    ) : enrichingZaps ? (
                       <span className="wallet-activity-syncing">
                         Syncing zaps&hellip;
                       </span>
-                    )}
+                    ) : null}
                   </div>
   
                   {!canShowHistory ? (
@@ -2675,11 +2764,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       Transaction history isn&apos;t available for this wallet
                       connection.
                     </p>
-                  ) : loadingTransactions && transactions.length === 0 ? (
+                  ) : transactions.length === 0 && (loadingTransactions || (historySyncing && !historyFailed)) ? (
                     <p className="wallet-empty">
                       <Shimmer text="Loading activity..." />
                     </p>
-                  ) : transactions.length === 0 && historyFailed ? (
+                  ) : transactions.length === 0 && (historyFailed || historySyncFailed) ? (
                     <div className="wallet-empty" role="alert">
                       <p>Couldn&apos;t load your activity.</p>
                       <button
