@@ -1,4 +1,5 @@
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
+import { SignerReadError } from "./signerCheck";
 import { isDeletionMarker } from "./deletedEvents";
 import type { GameState, PlayerRack } from "../types/game";
 import { otherPlayer } from "../utils/otherPlayer";
@@ -298,6 +299,8 @@ export class NostrSync {
           state,
         };
       } catch (err) {
+        // The signer hasn't confirmed the account; the next event can't do better.
+        if (err instanceof SignerReadError) return null;
         // Failed to decrypt, try next event
         console.warn("Failed to decrypt event:", event.id, err);
         continue;

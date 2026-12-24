@@ -7,6 +7,7 @@
  * Compatible with jumble-spark and zapcooking backup formats.
  */
 
+import { SignerReadError } from "../../nostr/signerCheck";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { fetchOwnEvents, getNDK } from "../../nostr/client";
 import {
@@ -146,11 +147,18 @@ async function decrypt(pubkey: string, ciphertext: string): Promise<string> {
     throw new Error("NIP-44 decryption not available");
   }
 
-  return await withTimeout(
-    decryptMessage(pubkey, ciphertext),
-    NIP07_OPERATION_TIMEOUT,
-    "NIP-44 decryption",
-  );
+  try {
+    return await withTimeout(
+      decryptMessage(pubkey, ciphertext),
+      NIP07_OPERATION_TIMEOUT,
+      "NIP-44 decryption",
+    );
+  } catch (cause) {
+    throw new SignerReadError(
+      "Your signer didn't decrypt the backup. Try again and approve the request.",
+      { cause },
+    );
+  }
 }
 
 /**

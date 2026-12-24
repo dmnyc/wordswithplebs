@@ -11,6 +11,7 @@ import {
 import { NDKRelaySet } from "@nostr-dev-kit/ndk";
 import { decryptGameState } from "./encryption";
 import { recordGameState } from "../prizes/prizeStore";
+import { signerConfirmed } from "./signerCheck";
 import { isDeletionMarker } from "./deletedEvents";
 import type { GameState, GameStatus } from "../types/game";
 import { GameEngine } from "../engine/GameEngine";
@@ -419,6 +420,7 @@ export async function fetchUserGames(
       return;
     }
     if (!summary.opponentPubkey) return;
+    if (!(await signerConfirmed(pubkey))) return;
     try {
       const decryptKey =
         event.pubkey === pubkey ? summary.opponentPubkey : event.pubkey;

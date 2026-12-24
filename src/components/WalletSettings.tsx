@@ -37,7 +37,11 @@ import {
   type ParsedSparkInputSummary,
 } from "../wallet/spark";
 import { loadMnemonic } from "../wallet/spark/storage";
-import { getLightningAddress, getTransactionHistory } from "../wallet/walletManager";
+import {
+  getLightningAddress,
+  getTransactionHistory,
+  getWalletStoreState,
+} from "../wallet/walletManager";
 import {
   enrichTransactionsWithZapReceipts,
   formatWalletCounterparty,
@@ -114,6 +118,10 @@ interface WalletOptionCardProps {
   onClick: () => void;
   disabled?: boolean;
 }
+
+/** The signer declined to encrypt the connection string for this browser. */
+const NWC_NOT_SAVED =
+  "NWC wallet connected for this session only. Your signer didn't encrypt it, so it wasn't saved in this browser.";
 
 function WalletOptionCard({
   icon,
@@ -1186,6 +1194,13 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [lnAddressToDelete, setLnAddressToDelete] = useState(false);
   const balanceKnown = state.balance !== undefined && state.balance !== null;
+  const walletUnreachable = !balanceKnown && Boolean(state.unreachable);
+  // Some NWC connections can't tell their balance; those aren't waiting on it.
+  const walletSyncing =
+    !balanceKnown &&
+    !walletUnreachable &&
+    (activeWallet?.kind === WalletKind.SPARK ||
+      (activeWallet?.kind === WalletKind.NWC && nwcCapabilities.balance));
 
   useEffect(() => {
     setSparkLnAddress(sparkLightningAddress);
@@ -1891,9 +1906,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoading(true);
       setLoadingAction("connecting-nwc");
       setError(null);
-      await connectNwcWallet(trimmed);
+      const { saved } = await connectNwcWallet(trimmed);
       setNwcUriInput("");
-      setBackupStatus("NWC wallet connected");
+      setBackupStatus(saved ? "NWC wallet connected" : NWC_NOT_SAVED);
       onToast?.("NWC wallet connected", "success");
       setView("main");
       if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
@@ -1913,8 +1928,13 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoading(true);
       setLoadingAction(`restoring-nwc:${backup.id}`);
       setError(null);
-      await connectNwcWallet(backup.uri, { name: backup.walletName });
-      setBackupStatus(`NWC wallet restored from ${backup.sourceApp}`);
+      const { saved } = await connectNwcWallet(backup.uri, {
+        name: backup.walletName,
+        ciphertext: backup.ciphertext,
+      });
+      setBackupStatus(
+        saved ? `NWC wallet restored from ${backup.sourceApp}` : NWC_NOT_SAVED,
+      );
       onToast?.(`Restored NWC wallet from ${backup.sourceApp}`, "success");
       setView("main");
       if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
@@ -1995,8 +2015,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       ]);
       if (balance !== null) {
         onToast?.("Wallet synced", "success");
+      } else if (getWalletStoreState().unreachable) {
+        onToast?.("Couldn't reach your wallet", "error");
       } else {
-        onToast?.("Balance sync failed", "error");
+        onToast?.("Still syncing your wallet", "info");
       }
     } finally {
       setRefreshingWallet(false);
@@ -2604,288 +2626,323 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 </div>
               )}
 
-              <div className="wallet-activity-section">
-                <div className="wallet-activity-header">
-                  <h3>Activity</h3>
-                  {enrichingZaps && (
-                    <span className="wallet-activity-syncing">
-                      Syncing zaps&hellip;
-                    </span>
-                  )}
-                </div>
-
-                {!canShowHistory ? (
-                  <p className="wallet-empty">
-                    Transaction history isn&apos;t available for this wallet
-                    connection.
+              {walletUnreachable ? (
+                <div className="wallet-unreachable" role="alert">
+                  <p className="wallet-unreachable-title">
+                    Couldn&apos;t reach your wallet
                   </p>
-                ) : loadingTransactions && transactions.length === 0 ? (
-                  <p className="wallet-empty">
-                    <Shimmer text="Loading activity..." />
-                  </p>
-                ) : transactions.length === 0 && historyFailed ? (
-                  <div className="wallet-empty" role="alert">
-                    <p>Couldn&apos;t load your activity.</p>
+                  <p>Check your connection and try again.</p>
+                  <div className="wallet-unreachable-actions">
                     <button
                       type="button"
-                      className="wallet-btn-small wallet-history-retry"
+                      className="wallet-btn-small primary"
                       onClick={() => void handleRefreshAll()}
                       disabled={refreshingWallet}
                     >
                       {refreshingWallet ? "Trying…" : "Try again"}
                     </button>
+                    <button
+                      type="button"
+                      className="wallet-btn-small"
+                      onClick={() => setView("settings")}
+                    >
+                      Switch wallet
+                    </button>
                   </div>
-                ) : transactions.length === 0 ? (
-                  <p className="wallet-empty">No transactions yet</p>
-                ) : (
-                  <div className="transactions-list">
-                    {transactions.map((tx) => {
-                      const zapProfile = tx.zapPubkey
-                        ? zapProfiles.get(tx.zapPubkey)
-                        : undefined;
-                      const counterparty = tx.zapPubkey
-                        ? formatWalletCounterparty(zapProfile, tx.zapPubkey)
-                        : null;
-                      // An auto-converted token leg is a swap inside your own
-                      // wallet (sats to USDB or back), not money in or out.
-                      const isSwap = Boolean(tx.isSwap);
-                      const unit =
-                        tx.asset === "token"
-                          ? tx.tokenTicker || "token"
-                          : "sats";
-                      const swapTitle = isSwap
-                        ? tx.type === "incoming"
-                          ? `Swapped to ${unit}`
-                          : `Swapped from ${unit}`
-                        : undefined;
-                      const tokenTitle =
-                        tx.asset === "token"
-                          ? `${tx.tokenTicker || "Token"} ${tx.type === "incoming" ? "received" : "sent"}`
+                </div>
+              ) : (
+                walletSyncing && (
+                  <p className="wallet-empty" role="status">
+                    <Shimmer text="Syncing your wallet..." />
+                  </p>
+                )
+              )}
+
+              {/* Nothing is known about activity until the wallet answers. */}
+              {(transactions.length > 0 || (!walletUnreachable && !walletSyncing)) && (
+                <div className="wallet-activity-section">
+                  <div className="wallet-activity-header">
+                    <h3>Activity</h3>
+                    {enrichingZaps && (
+                      <span className="wallet-activity-syncing">
+                        Syncing zaps&hellip;
+                      </span>
+                    )}
+                  </div>
+  
+                  {!canShowHistory ? (
+                    <p className="wallet-empty">
+                      Transaction history isn&apos;t available for this wallet
+                      connection.
+                    </p>
+                  ) : loadingTransactions && transactions.length === 0 ? (
+                    <p className="wallet-empty">
+                      <Shimmer text="Loading activity..." />
+                    </p>
+                  ) : transactions.length === 0 && historyFailed ? (
+                    <div className="wallet-empty" role="alert">
+                      <p>Couldn&apos;t load your activity.</p>
+                      <button
+                        type="button"
+                        className="wallet-btn-small wallet-history-retry"
+                        onClick={() => void handleRefreshAll()}
+                        disabled={refreshingWallet}
+                      >
+                        {refreshingWallet ? "Trying…" : "Try again"}
+                      </button>
+                    </div>
+                  ) : transactions.length === 0 ? (
+                    <p className="wallet-empty">No transactions yet</p>
+                  ) : (
+                    <div className="transactions-list">
+                      {transactions.map((tx) => {
+                        const zapProfile = tx.zapPubkey
+                          ? zapProfiles.get(tx.zapPubkey)
                           : undefined;
-                      const rawComment = tx.zapComment?.trim() || "";
-                      const rawDesc = sanitizeDescription(tx.description) || "";
-                      const messageText =
-                        rawComment ||
-                        (rawDesc && rawDesc !== tx.lnAddress ? rawDesc : "");
-                      const zapKind = tx.zapGameId
-                        ? "game"
-                        : tx.zapPubkey && tx.type === "incoming"
-                          ? zapKindOf(
-                              { gameId: tx.zapGameId, pubkey: tx.zapPubkey },
-                              opponents,
-                            )
-                          : "other";
-                      const isExpanded = expandedTxId === tx.id;
-                      const fallbackTitle =
-                        tx.lnAddress ||
-                        swapTitle ||
-                        tokenTitle ||
-                        (tx.type === "incoming" ? "Received" : "Sent");
-
-                      return (
-                        <div
-                          key={tx.id}
-                          className={`transaction-item${isExpanded ? " expanded" : ""}`}
-                          onClick={() =>
-                            setExpandedTxId(isExpanded ? null : tx.id)
-                          }
-                        >
-                          <div className="transaction-row-main">
-                            <div className="transaction-icon">
-                              {tx.zapPubkey ? (
-                                <button
-                                  type="button"
-                                  className="tx-avatar-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setProfileFor(tx.zapPubkey!);
-                                  }}
-                                  title={`View ${counterparty?.primary || "profile"}`}
-                                  aria-label={`View ${counterparty?.primary || "profile"}`}
-                                >
-                                  <UserAvatar
-                                    src={zapProfile?.picture}
-                                    alt={counterparty?.primary || ""}
-                                    className="tx-avatar"
-                                  />
-                                  <span
-                                    className={`tx-dir-badge ${tx.type === "incoming" ? "in" : "out"}`}
-                                    aria-hidden="true"
+                        const counterparty = tx.zapPubkey
+                          ? formatWalletCounterparty(zapProfile, tx.zapPubkey)
+                          : null;
+                        // An auto-converted token leg is a swap inside your own
+                        // wallet (sats to USDB or back), not money in or out.
+                        const isSwap = Boolean(tx.isSwap);
+                        const unit =
+                          tx.asset === "token"
+                            ? tx.tokenTicker || "token"
+                            : "sats";
+                        const swapTitle = isSwap
+                          ? tx.type === "incoming"
+                            ? `Swapped to ${unit}`
+                            : `Swapped from ${unit}`
+                          : undefined;
+                        const tokenTitle =
+                          tx.asset === "token"
+                            ? `${tx.tokenTicker || "Token"} ${tx.type === "incoming" ? "received" : "sent"}`
+                            : undefined;
+                        const rawComment = tx.zapComment?.trim() || "";
+                        const rawDesc = sanitizeDescription(tx.description) || "";
+                        const messageText =
+                          rawComment ||
+                          (rawDesc && rawDesc !== tx.lnAddress ? rawDesc : "");
+                        const zapKind = tx.zapGameId
+                          ? "game"
+                          : tx.zapPubkey && tx.type === "incoming"
+                            ? zapKindOf(
+                                { gameId: tx.zapGameId, pubkey: tx.zapPubkey },
+                                opponents,
+                              )
+                            : "other";
+                        const isExpanded = expandedTxId === tx.id;
+                        const fallbackTitle =
+                          tx.lnAddress ||
+                          swapTitle ||
+                          tokenTitle ||
+                          (tx.type === "incoming" ? "Received" : "Sent");
+  
+                        return (
+                          <div
+                            key={tx.id}
+                            className={`transaction-item${isExpanded ? " expanded" : ""}`}
+                            onClick={() =>
+                              setExpandedTxId(isExpanded ? null : tx.id)
+                            }
+                          >
+                            <div className="transaction-row-main">
+                              <div className="transaction-icon">
+                                {tx.zapPubkey ? (
+                                  <button
+                                    type="button"
+                                    className="tx-avatar-btn"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setProfileFor(tx.zapPubkey!);
+                                    }}
+                                    title={`View ${counterparty?.primary || "profile"}`}
+                                    aria-label={`View ${counterparty?.primary || "profile"}`}
                                   >
-                                    {tx.type === "incoming" ? (
-                                      <TbArrowDownLeft />
-                                    ) : (
-                                      <TbArrowUpRight />
-                                    )}
+                                    <UserAvatar
+                                      src={zapProfile?.picture}
+                                      alt={counterparty?.primary || ""}
+                                      className="tx-avatar"
+                                    />
+                                    <span
+                                      className={`tx-dir-badge ${tx.type === "incoming" ? "in" : "out"}`}
+                                      aria-hidden="true"
+                                    >
+                                      {tx.type === "incoming" ? (
+                                        <TbArrowDownLeft />
+                                      ) : (
+                                        <TbArrowUpRight />
+                                      )}
+                                    </span>
+                                  </button>
+                                ) : isSwap ? (
+                                  <span className="tx-swap" aria-label="Swap">
+                                    ⇄
                                   </span>
-                                </button>
-                              ) : isSwap ? (
-                                <span className="tx-swap" aria-label="Swap">
-                                  ⇄
+                                ) : tx.type === "incoming" ? (
+                                  <span
+                                    className="tx-incoming"
+                                    aria-label="Received"
+                                  >
+                                    <TbArrowDownLeft />
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="tx-outgoing"
+                                    aria-label="Sent"
+                                  >
+                                    <TbArrowUpRight />
+                                  </span>
+                                )}
+                              </div>
+  
+                              <div className="transaction-info">
+                                <div className="transaction-header-line">
+                                  {tx.zapPubkey && counterparty ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="transaction-name-btn"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setProfileFor(tx.zapPubkey!);
+                                        }}
+                                      >
+                                        {counterparty.primary}
+                                      </button>
+                                      {counterparty.handle && (
+                                        <span
+                                          className="transaction-handle"
+                                          title={counterparty.handle}
+                                        >
+                                          {counterparty.handle}
+                                        </span>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className="transaction-title">
+                                      {fallbackTitle}
+                                    </span>
+                                  )}
+                                </div>
+  
+                                {messageText ? (
+                                  <span
+                                    className={`transaction-zap-message${rawComment ? " is-zap-comment" : ""}${isExpanded ? " is-expanded" : ""}`}
+                                  >
+                                    <PaymentMessage
+                                      text={messageText}
+                                      links={isExpanded}
+                                    />
+                                  </span>
+                                ) : tx.zapPubkey ? (
+                                  <span className="transaction-zap-fallback">
+                                    {tx.type === "incoming"
+                                      ? "Zapped you"
+                                      : "You zapped"}
+                                  </span>
+                                ) : null}
+  
+                                <span className="transaction-date">
+                                  <span>{formatTxTime(tx.timestamp)}</span>
+                                  <ZapKindBadge kind={zapKind} />
+                                  {tx.conversionNote && (
+                                    <span
+                                      className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}
+                                    >
+                                      {tx.conversionNote}
+                                    </span>
+                                  )}
                                 </span>
-                              ) : tx.type === "incoming" ? (
+                              </div>
+  
+                              <div className="transaction-amount">
                                 <span
-                                  className="tx-incoming"
-                                  aria-label="Received"
+                                  className={
+                                    isSwap
+                                      ? "amount-swap"
+                                      : tx.type === "incoming"
+                                        ? "amount-incoming"
+                                        : "amount-outgoing"
+                                  }
                                 >
-                                  <TbArrowDownLeft />
+                                  {hideBalance
+                                    ? "•••"
+                                    : `${isSwap ? "" : tx.type === "incoming" ? "+" : "-"}${
+                                        tx.asset === "token" &&
+                                        tx.tokenAmountFormatted
+                                          ? formatTokenTx(tx)
+                                          : `${tx.amountSats.toLocaleString()} sats`
+                                      }`}
                                 </span>
-                              ) : (
-                                <span
-                                  className="tx-outgoing"
-                                  aria-label="Sent"
-                                >
-                                  <TbArrowUpRight />
-                                </span>
-                              )}
+                                {!hideBalance &&
+                                  tx.asset === "token" &&
+                                  tx.tokenAmountFormatted && (
+                                    <span
+                                      className="transaction-unit"
+                                      title={`${tx.tokenAmountFormatted} ${tx.tokenTicker || ""}`.trim()}
+                                    >
+                                      {tx.tokenTicker || "Token"}
+                                    </span>
+                                  )}
+                                {!hideBalance &&
+                                  tx.feesSats !== undefined &&
+                                  tx.feesSats > 0 && (
+                                    <span className="transaction-fee">
+                                      Fee: {tx.feesSats} sats
+                                    </span>
+                                  )}
+                              </div>
                             </div>
-
-                            <div className="transaction-info">
-                              <div className="transaction-header-line">
-                                {tx.zapPubkey && counterparty ? (
-                                  <>
+  
+                            {isExpanded && (
+                              <div className="transaction-details">
+                                <div className="transaction-detail-meta">
+                                  <span>
+                                    {new Date(
+                                      tx.timestamp * 1000,
+                                    ).toLocaleString()}
+                                  </span>
+                                  {!hideBalance &&
+                                    tx.feesSats !== undefined &&
+                                    tx.feesSats > 0 && (
+                                      <span>Fee: {tx.feesSats} sats</span>
+                                    )}
+                                </div>
+                                <TransactionFields tx={tx} />
+                                {tx.zapPubkey && (
+                                  <div className="transaction-detail-actions">
                                     <button
                                       type="button"
-                                      className="transaction-name-btn"
+                                      className="wallet-btn-small"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setProfileFor(tx.zapPubkey!);
                                       }}
                                     >
-                                      {counterparty.primary}
+                                      View Profile
                                     </button>
-                                    {counterparty.handle && (
-                                      <span
-                                        className="transaction-handle"
-                                        title={counterparty.handle}
-                                      >
-                                        {counterparty.handle}
-                                      </span>
-                                    )}
-                                  </>
-                                ) : (
-                                  <span className="transaction-title">
-                                    {fallbackTitle}
-                                  </span>
+                                  </div>
                                 )}
                               </div>
-
-                              {messageText ? (
-                                <span
-                                  className={`transaction-zap-message${rawComment ? " is-zap-comment" : ""}${isExpanded ? " is-expanded" : ""}`}
-                                >
-                                  <PaymentMessage
-                                    text={messageText}
-                                    links={isExpanded}
-                                  />
-                                </span>
-                              ) : tx.zapPubkey ? (
-                                <span className="transaction-zap-fallback">
-                                  {tx.type === "incoming"
-                                    ? "Zapped you"
-                                    : "You zapped"}
-                                </span>
-                              ) : null}
-
-                              <span className="transaction-date">
-                                <span>{formatTxTime(tx.timestamp)}</span>
-                                <ZapKindBadge kind={zapKind} />
-                                {tx.conversionNote && (
-                                  <span
-                                    className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}
-                                  >
-                                    {tx.conversionNote}
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-
-                            <div className="transaction-amount">
-                              <span
-                                className={
-                                  isSwap
-                                    ? "amount-swap"
-                                    : tx.type === "incoming"
-                                      ? "amount-incoming"
-                                      : "amount-outgoing"
-                                }
-                              >
-                                {hideBalance
-                                  ? "•••"
-                                  : `${isSwap ? "" : tx.type === "incoming" ? "+" : "-"}${
-                                      tx.asset === "token" &&
-                                      tx.tokenAmountFormatted
-                                        ? formatTokenTx(tx)
-                                        : `${tx.amountSats.toLocaleString()} sats`
-                                    }`}
-                              </span>
-                              {!hideBalance &&
-                                tx.asset === "token" &&
-                                tx.tokenAmountFormatted && (
-                                  <span
-                                    className="transaction-unit"
-                                    title={`${tx.tokenAmountFormatted} ${tx.tokenTicker || ""}`.trim()}
-                                  >
-                                    {tx.tokenTicker || "Token"}
-                                  </span>
-                                )}
-                              {!hideBalance &&
-                                tx.feesSats !== undefined &&
-                                tx.feesSats > 0 && (
-                                  <span className="transaction-fee">
-                                    Fee: {tx.feesSats} sats
-                                  </span>
-                                )}
-                            </div>
+                            )}
                           </div>
-
-                          {isExpanded && (
-                            <div className="transaction-details">
-                              <div className="transaction-detail-meta">
-                                <span>
-                                  {new Date(
-                                    tx.timestamp * 1000,
-                                  ).toLocaleString()}
-                                </span>
-                                {!hideBalance &&
-                                  tx.feesSats !== undefined &&
-                                  tx.feesSats > 0 && (
-                                    <span>Fee: {tx.feesSats} sats</span>
-                                  )}
-                              </div>
-                              <TransactionFields tx={tx} />
-                              {tx.zapPubkey && (
-                                <div className="transaction-detail-actions">
-                                  <button
-                                    type="button"
-                                    className="wallet-btn-small"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setProfileFor(tx.zapPubkey!);
-                                    }}
-                                  >
-                                    View Profile
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                    {hasMoreTransactions && (
-                      <button
-                        type="button"
-                        className="wallet-btn secondary load-more-btn"
-                        onClick={() => loadTransactions(false)}
-                        disabled={loadingTransactions}
-                      >
-                        {loadingTransactions ? "Loading..." : "Load More"}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
+                        );
+                      })}
+                      {hasMoreTransactions && (
+                        <button
+                          type="button"
+                          className="wallet-btn secondary load-more-btn"
+                          onClick={() => loadTransactions(false)}
+                          disabled={loadingTransactions}
+                        >
+                          {loadingTransactions ? "Loading..." : "Load More"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
 
