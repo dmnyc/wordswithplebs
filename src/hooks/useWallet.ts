@@ -118,6 +118,7 @@ function mapToWalletState(
     usdbBalanceFormatted: isSpark ? storeState.usdbBalanceFormatted : null,
     stableBalanceActive: isSpark ? storeState.stableBalanceActive : false,
     loading: storeState.loading,
+    unreachable: storeState.unreachable,
     activeWallet: storeState.activeWallet,
     wallets: storeState.wallets,
   };
