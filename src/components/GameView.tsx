@@ -2633,10 +2633,13 @@ export function GameView({
           }}
           onSendZap={handleSendGgZap}
           onShareResult={handleShareResult}
-          onOpenCreatorZap={() => {
-            setShowGameOverModal(false);
-            onOpenCreatorZap?.(() => setShowGameOverModal(true));
-          }}
+          onOpenCreatorZap={
+            onOpenCreatorZap &&
+            (() => {
+              setShowGameOverModal(false);
+              onOpenCreatorZap(() => setShowGameOverModal(true));
+            })
+          }
           onOpenWalletSettings={isPractice ? undefined : onOpenWalletSettings}
           leaderboardEnabled={
             !isPractice && leaderboardEnabled && !isGamePublished(gameId)

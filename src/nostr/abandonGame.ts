@@ -3,6 +3,26 @@ import { canDeclareAbandoned } from "../utils/gameDecay";
 import { NostrSync } from "./NostrSync";
 import { optimisticGameStatusUpdated } from "./games";
 
+/** Resign a game without opening it. The opponent wins. */
+export async function forfeitGame(
+  gameId: string,
+  opponentPubkey: string,
+  myPubkey: string,
+): Promise<void> {
+  const sync = new NostrSync(gameId, opponentPubkey);
+  const latest = await sync.fetchLatestGameState({ wide: true });
+  if (!latest) throw new Error("Couldn't load this game from relays");
+  const { state, event } = latest;
+  if (state.meta.status === "active") {
+    await sync.publishGameState(GameEngine.abandonGame(state, myPubkey), event.id);
+  }
+  optimisticGameStatusUpdated(
+    myPubkey,
+    gameId,
+    state.meta.status === "active" ? "abandoned" : state.meta.status,
+  );
+}
+
 /**
  * Declare a game abandoned without opening it: load its latest state from
  * relays, check it still qualifies, and publish the abandoned state.

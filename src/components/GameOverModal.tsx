@@ -50,7 +50,7 @@ interface GameOverModalProps {
   resultImage?: { src: string; alt: string } | null;
   resultImageStatus?: ImageStatus;
   onUploadResultImage?: () => Promise<MediaAttachment>;
-  onOpenCreatorZap: () => void;
+  onOpenCreatorZap?: () => void;
   onOpenWalletSettings?: () => void;
   leaderboardEnabled: boolean;
   onToggleLeaderboard: (enabled: boolean) => void;
@@ -639,7 +639,7 @@ export function GameOverModal({
         </div>
       ) : null}
 
-      {!isPractice && (
+      {!isPractice && onOpenCreatorZap && (
         <div className="gameover-creator">
           <button
             className="gameover-creator-btn"

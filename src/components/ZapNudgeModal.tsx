@@ -113,6 +113,9 @@ export function ZapNudgeModal({
   const [saveShareSetting, setSaveShareSetting] = useState(() =>
     getSaveShareSettingDefault(),
   );
+  // Anonymous players have no wallet and can't set one up.
+  const canZap = walletConnected || Boolean(onOpenWalletSettings);
+  const title = canZap ? "Share & Zap" : "Share your move";
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [includeImage, setIncludeImage] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -261,10 +264,10 @@ export function ZapNudgeModal({
         className={`zap-modal t-modal ${motion}`}
         role="dialog"
         aria-modal="true"
-        aria-label="Share & Zap"
+        aria-label={title}
       >
         <div className="zap-modal-header">
-          <h2>Share & Zap</h2>
+          <h2>{title}</h2>
           <button
             className="zap-modal-close"
             onClick={onClose}
@@ -295,81 +298,83 @@ export function ZapNudgeModal({
             </div>
           </div>
 
-          <div className="zap-section">
-            <h3>Nudge opponent with a zap?</h3>
-            {zapsDisabled ? (
-              <p className="zap-hint">Gameplay zaps are disabled.</p>
-            ) : !walletConnected ? (
-              <div className="zap-wallet-cta">
-                <p className="zap-hint">Connect a wallet to send a zap.</p>
-                {onOpenWalletSettings && (
-                  <button
-                    className="zap-btn tertiary"
-                    type="button"
-                    onClick={onOpenWalletSettings}
-                    disabled={isSubmitting}
-                  >
-                    Open Wallet Settings
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="zap-amounts">
-                  <button
-                    className={`zap-amount-btn ${selectedAmount === 0 ? "active" : ""}`}
-                    onClick={() => selectPresetAmount(0)}
-                    type="button"
-                    disabled={isSubmitting}
-                  >
-                    No zap
-                  </button>
-                  {PRESET_AMOUNTS.map((amount) => (
+          {canZap && (
+            <div className="zap-section">
+              <h3>Nudge opponent with a zap?</h3>
+              {zapsDisabled ? (
+                <p className="zap-hint">Gameplay zaps are disabled.</p>
+              ) : !walletConnected ? (
+                <div className="zap-wallet-cta">
+                  <p className="zap-hint">Connect a wallet to send a zap.</p>
+                  {onOpenWalletSettings && (
                     <button
-                      key={amount}
-                      className={`zap-amount-btn ${selectedAmount === amount ? "active" : ""}`}
-                      onClick={() => selectPresetAmount(amount)}
+                      className="zap-btn tertiary"
                       type="button"
+                      onClick={onOpenWalletSettings}
                       disabled={isSubmitting}
                     >
-                      {amount}
-                    </button>
-                  ))}
-                  {selectedAmount === "custom" ? (
-                    <AmountInput
-                      ref={customInputRef}
-                      className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
-                      placeholder="sats"
-                      aria-label="Custom zap amount in sats"
-                      value={customAmount}
-                      disabled={isSubmitting}
-                      onValueChange={setCustomAmount}
-                      onBlur={() => {
-                        if (customAmountValue > 0) {
-                          setZapNudgeDefaultAmount(customAmountValue);
-                        }
-                      }}
-                    />
-                  ) : (
-                    <button
-                      className="zap-amount-btn"
-                      onClick={() => {
-                        setSelectedAmount("custom");
-                        requestAnimationFrame(() => customInputRef.current?.focus());
-                      }}
-                      type="button"
-                      disabled={isSubmitting}
-                    >
-                      Custom
+                      Open Wallet Settings
                     </button>
                   )}
                 </div>
-                {selectedAmount === "custom" && customAmountInvalid && (
-                  <p className="zap-custom-error-line">Enter a zap amount.</p>
-                )}
-              </>
-            )}
-          </div>
+              ) : (
+                <>
+                  <div className="zap-amounts">
+                    <button
+                      className={`zap-amount-btn ${selectedAmount === 0 ? "active" : ""}`}
+                      onClick={() => selectPresetAmount(0)}
+                      type="button"
+                      disabled={isSubmitting}
+                    >
+                      No zap
+                    </button>
+                    {PRESET_AMOUNTS.map((amount) => (
+                      <button
+                        key={amount}
+                        className={`zap-amount-btn ${selectedAmount === amount ? "active" : ""}`}
+                        onClick={() => selectPresetAmount(amount)}
+                        type="button"
+                        disabled={isSubmitting}
+                      >
+                        {amount}
+                      </button>
+                    ))}
+                    {selectedAmount === "custom" ? (
+                      <AmountInput
+                        ref={customInputRef}
+                        className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
+                        placeholder="sats"
+                        aria-label="Custom zap amount in sats"
+                        value={customAmount}
+                        disabled={isSubmitting}
+                        onValueChange={setCustomAmount}
+                        onBlur={() => {
+                          if (customAmountValue > 0) {
+                            setZapNudgeDefaultAmount(customAmountValue);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <button
+                        className="zap-amount-btn"
+                        onClick={() => {
+                          setSelectedAmount("custom");
+                          requestAnimationFrame(() => customInputRef.current?.focus());
+                        }}
+                        type="button"
+                        disabled={isSubmitting}
+                      >
+                        Custom
+                      </button>
+                    )}
+                  </div>
+                  {selectedAmount === "custom" && customAmountInvalid && (
+                    <p className="zap-custom-error-line">Enter a zap amount.</p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           <div className="zap-share-stack">
             <div className="zap-share-head">
