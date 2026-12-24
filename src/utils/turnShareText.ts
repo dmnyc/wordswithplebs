@@ -1,3 +1,4 @@
+import { BINGO_BONUS, ZAP_BONUS_POINTS } from "../engine/constants";
 import { PUBLIC_APP_ORIGIN } from "./shareUrl";
 
 /**
@@ -10,6 +11,36 @@ export interface TurnShareSummary {
   isFirstMove: boolean;
   kind: "move" | "skip";
   skipReason?: "pass" | "swap";
+  /** All 7 tiles played (Zapathon). */
+  bingo?: boolean;
+  /** Points from zap squares this move covered. */
+  zapBonus?: number;
+  /** Bitcoin and Nostr words this move made. */
+  bonusWords?: string[];
+}
+
+/**
+ * How a turn post announces the move's biggest achievement: words before and
+ * after "I just played WORD for N points". That phrase stays whole because
+ * the move history reads it back from thread posts.
+ */
+function announceAchievement(summary: TurnShareSummary): { before: string; after: string } {
+  if (summary.bingo) {
+    return { before: "⚡️ ZAPATHON! ", after: `, using all 7 tiles for a +${BINGO_BONUS} bonus` };
+  }
+  const bonusWords = (summary.bonusWords ?? []).map((w) => w.toUpperCase());
+  if (bonusWords.includes(summary.word.toUpperCase())) {
+    return { before: "", after: ", a bonus word worth double" };
+  }
+  if (bonusWords.length > 0) {
+    return { before: "", after: `, with the bonus word ${bonusWords[0]} worth double` };
+  }
+  const zapBonus = summary.zapBonus ?? 0;
+  if (zapBonus > 0) {
+    const squares = Math.round(zapBonus / ZAP_BONUS_POINTS);
+    return { before: "", after: ` and hit ${squares > 1 ? `${squares} zap squares` : "a zap square"} for +${zapBonus}` };
+  }
+  return { before: "", after: "" };
 }
 
 export function buildTurnShareText(
@@ -22,6 +53,8 @@ export function buildTurnShareText(
   const points = summary.points;
   const pointsLabel = `${points} point${points === 1 ? "" : "s"}`;
 
+  const { before, after } = announceAchievement(summary);
+
   if (summary.isFirstMove) {
     const target = mention || (opponentLabel ? `@${opponentLabel}` : "you");
     const action =
@@ -29,7 +62,7 @@ export function buildTurnShareText(
         ? summary.skipReason === "swap"
           ? "I swapped my tiles, you move first!"
           : "I passed, you move first!"
-        : `I just played ${word} for ${pointsLabel}.`;
+        : `${before}I just played ${word} for ${pointsLabel}${after}.`;
     return `I'm challenging ${target} to play #WordsWithZaps.\n\n${action}\n\nJoin or start a new game here:\n\n${gameLink}`;
   }
   if (summary.kind === "skip") {
@@ -38,7 +71,7 @@ export function buildTurnShareText(
     return `I just ${action} in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
   }
   const turnLine = mention ? `It's your turn, ${mention}!` : "It's your turn!";
-  return `I just played ${word} for ${pointsLabel} in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
+  return `${before}I just played ${word} for ${pointsLabel} in #WordsWithZaps${after}.\n\n${turnLine}\n\n${gameLink}`;
 }
 
 /**

@@ -1122,7 +1122,14 @@ export function GameView({
         opponent: { name: opponentLabel, picture: opponentPicture ?? undefined },
         opening:
           summary.kind === "move"
-            ? { kind: "move", word: summary.word, points: summary.points, bonus: isBonus }
+            ? {
+                kind: "move",
+                word: summary.word,
+                points: summary.points,
+                bonus: isBonus,
+                bingo: summary.bingo,
+                bonusWords: summary.bonusWords,
+              }
             : { kind: summary.skipReason === "swap" ? "swap" : "pass" },
       };
       render = renderChallengeCard(card);
