@@ -821,3 +821,12 @@
     font-size: 12px;
     opacity: 0.7;
 }
+
+/* The anonymous-account note uses the wallet prompt's card, without the glow. */
+.wallet-prompt.anonymous-prompt {
+    animation: none;
+}
+
+.anonymous-prompt .wallet-prompt-desc {
+    text-wrap: balance;
+}

@@ -1,0 +1,27 @@
+.anon-modal-text {
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-muted);
+    text-wrap: pretty;
+}
+
+.anon-modal-text:last-child {
+    margin-bottom: 0;
+}
+
+.anon-modal-text strong {
+    color: var(--text);
+}
+
+.anon-modal-text.error {
+    color: #ff8f8f;
+}
+
+.anon-modal-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}

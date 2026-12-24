@@ -26,6 +26,7 @@ import { isMutedNotification } from "../utils/mute";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import UserAvatar from "./UserAvatar";
+import { useIsAnonymous } from "../stores/anonymousStore";
 import ThreadComposer from "./ThreadComposer";
 import NoteLink from "./NoteLink";
 import NoteZapForm from "./NoteZapForm";
@@ -128,6 +129,7 @@ export default function NotificationPanel({
   const [actionError, setActionError] = useState<{ id: string; text: string } | null>(null);
   const inFlight = useRef<Set<string>>(new Set());
   const myPubkey = getCurrentUser()?.pubkey;
+  const isAnonymous = useIsAnonymous(myPubkey);
   const noteActions = useSyncExternalStore(subscribeToNoteActions, () => getNoteActions(myPubkey));
   const { games } = useSyncExternalStore(
     subscribeUserGames,
@@ -451,16 +453,18 @@ export default function NotificationPanel({
           ))}
         {canReply && (
           <div className="notification-item-actions">
-            <button
-              type="button"
-              className={`notification-action icon${open === "reply" ? " active" : ""}`}
-              aria-expanded={open === "reply"}
-              aria-label={`Reply to ${who}`}
-              title="Reply"
-              onClick={() => toggleAction(n.id, "reply")}
-            >
-              {open === "reply" ? <TbMessageCircleFilled /> : <TbMessageCircle />}
-            </button>
+            {!isAnonymous && (
+              <button
+                type="button"
+                className={`notification-action icon${open === "reply" ? " active" : ""}`}
+                aria-expanded={open === "reply"}
+                aria-label={`Reply to ${who}`}
+                title="Reply"
+                onClick={() => toggleAction(n.id, "reply")}
+              >
+                {open === "reply" ? <TbMessageCircleFilled /> : <TbMessageCircle />}
+              </button>
+            )}
             <button
               type="button"
               className={`notification-action icon${reacted ? " reacted" : ""}${open === "react" ? " active" : ""}`}
@@ -474,17 +478,19 @@ export default function NotificationPanel({
                 <span className="notification-action-emoji">{reacted}</span>
               )}
             </button>
-            <button
-              type="button"
-              className={`notification-action icon${zapped ? " zapped" : ""}${open === "zap" ? " active" : ""}`}
-              aria-expanded={open === "zap"}
-              aria-label={zapped ? `You zapped ${zapped} sats. Zap again` : `Zap ${who}`}
-              title={zapped ? `You zapped this ${zapped.toLocaleString()} sats` : "Zap"}
-              onClick={() => toggleAction(n.id, "zap")}
-            >
-              {zapped ? <TbBoltFilled /> : <TbBolt />}
-              {zapped > 0 && <span className="notification-action-count">{zapped.toLocaleString()}</span>}
-            </button>
+            {!isAnonymous && (
+              <button
+                type="button"
+                className={`notification-action icon${zapped ? " zapped" : ""}${open === "zap" ? " active" : ""}`}
+                aria-expanded={open === "zap"}
+                aria-label={zapped ? `You zapped ${zapped} sats. Zap again` : `Zap ${who}`}
+                title={zapped ? `You zapped this ${zapped.toLocaleString()} sats` : "Zap"}
+                onClick={() => toggleAction(n.id, "zap")}
+              >
+                {zapped ? <TbBoltFilled /> : <TbBolt />}
+                {zapped > 0 && <span className="notification-action-count">{zapped.toLocaleString()}</span>}
+              </button>
+            )}
             {opensThread && (
               <button
                 type="button"

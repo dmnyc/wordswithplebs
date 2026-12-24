@@ -14,6 +14,7 @@ import NDK, {
   type NostrEvent,
 } from "@nostr-dev-kit/ndk";
 import { isAllowedRelayUrl } from "../utils/secureUrl";
+import { isAnonymousPubkey } from "../stores/anonymousStore";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { nip19, SimplePool } from "nostr-tools";
 import {
@@ -462,6 +463,10 @@ export async function connectWithPrivateKey(
   loadUserRelays(user.pubkey).catch((err) =>
     console.warn("Failed to load user relays:", err),
   );
+
+  // An anonymous player's profile was made on this device. Waiting for relays
+  // to return it left the lobby up with no user, asking for a wallet.
+  if (isAnonymousPubkey(user.pubkey)) return user;
 
   // Fetch profile with timeout (non-critical, can fail gracefully)
   try {
@@ -2131,7 +2136,12 @@ export async function publishNip65RelayList(
  */
 export async function publishNewAccountProfile(
   displayName: string,
-  options: { signer: NDKSigner; additionalRelays?: string[] },
+  options: {
+    signer: NDKSigner;
+    additionalRelays?: string[];
+    /** Profile fields besides the name. */
+    fields?: Record<string, unknown>;
+  },
 ): Promise<void> {
   const trimmed = displayName.trim();
   if (!trimmed) return;
@@ -2142,6 +2152,7 @@ export async function publishNewAccountProfile(
   event.content = JSON.stringify({
     display_name: trimmed,
     name: trimmed,
+    ...options.fields,
   });
   event.tags = [];
 

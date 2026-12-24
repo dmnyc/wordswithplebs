@@ -70,6 +70,8 @@ export function AchievementModal({
   const [isSending, setIsSending] = useState(false);
   const [isSent, setIsSent] = useState(false);
   const isBusy = isSending || isSent;
+  // Anonymous players have no wallet and can't set one up.
+  const canZap = walletConnected || Boolean(onOpenWalletSettings);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -141,89 +143,91 @@ export function AchievementModal({
           <p className="achievement-type">{achievement.message}</p>
         )}
 
-        <div className="achievement-zap-section">
-          <h3>Send a congratulatory zap?</h3>
+        {canZap && (
+          <div className="achievement-zap-section">
+            <h3>Send a congratulatory zap?</h3>
 
-          {!walletConnected ? (
-            <div className="achievement-wallet-cta">
-              <p className="achievement-wallet-hint">
-                Connect a wallet to send zaps
-              </p>
-              {onOpenWalletSettings && (
-                <button
-                  className="achievement-btn wallet"
-                  onClick={onOpenWalletSettings}
-                  type="button"
-                >
-                  Connect Wallet
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="achievement-zap-presets">
-                {PRESET_AMOUNTS.map((amount) => (
-                  <button
-                    key={amount}
-                    className={`achievement-zap-btn ${selectedAmount === amount ? "active" : ""}`}
-                    onClick={() => setSelectedAmount(amount)}
-                    type="button"
-                    disabled={isBusy}
-                  >
-                    <img
-                      src="/assets/bolt-yellow.svg"
-                      alt=""
-                      className="achievement-bolt"
-                    />
-                    {amount}
-                  </button>
-                ))}
-              </div>
-
-              <div className="achievement-custom-row">
-                <AmountInput
-                  className="achievement-custom-input"
-                  placeholder="Custom amount"
-                  aria-label="Custom zap amount in sats"
-                  value={customAmount}
-                  onValueChange={(value) => {
-                    setCustomAmount(value);
-                    setSelectedAmount("custom");
-                  }}
-                  onFocus={() => setSelectedAmount("custom")}
-                  disabled={isBusy}
-                />
-              </div>
-
-              <div className="achievement-message">
-                <label
-                  className="achievement-message-label"
-                  htmlFor="zapMessage"
-                >
-                  Zap message
-                </label>
-                <textarea
-                  id="zapMessage"
-                  className="achievement-message-input"
-                  rows={3}
-                  value={zapMessage}
-                  onChange={(event) => setZapMessage(event.target.value)}
-                  disabled={isBusy}
-                />
-                <p className="achievement-message-hint">
-                  Sent with your zap, followed by the game link.
+            {!walletConnected ? (
+              <div className="achievement-wallet-cta">
+                <p className="achievement-wallet-hint">
+                  Connect a wallet to send zaps
                 </p>
+                {onOpenWalletSettings && (
+                  <button
+                    className="achievement-btn wallet"
+                    onClick={onOpenWalletSettings}
+                    type="button"
+                  >
+                    Connect Wallet
+                  </button>
+                )}
               </div>
-            </>
-          )}
-        </div>
+            ) : (
+              <>
+                <div className="achievement-zap-presets">
+                  {PRESET_AMOUNTS.map((amount) => (
+                    <button
+                      key={amount}
+                      className={`achievement-zap-btn ${selectedAmount === amount ? "active" : ""}`}
+                      onClick={() => setSelectedAmount(amount)}
+                      type="button"
+                      disabled={isBusy}
+                    >
+                      <img
+                        src="/assets/bolt-yellow.svg"
+                        alt=""
+                        className="achievement-bolt"
+                      />
+                      {amount}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="achievement-custom-row">
+                  <AmountInput
+                    className="achievement-custom-input"
+                    placeholder="Custom amount"
+                    aria-label="Custom zap amount in sats"
+                    value={customAmount}
+                    onValueChange={(value) => {
+                      setCustomAmount(value);
+                      setSelectedAmount("custom");
+                    }}
+                    onFocus={() => setSelectedAmount("custom")}
+                    disabled={isBusy}
+                  />
+                </div>
+
+                <div className="achievement-message">
+                  <label
+                    className="achievement-message-label"
+                    htmlFor="zapMessage"
+                  >
+                    Zap message
+                  </label>
+                  <textarea
+                    id="zapMessage"
+                    className="achievement-message-input"
+                    rows={3}
+                    value={zapMessage}
+                    onChange={(event) => setZapMessage(event.target.value)}
+                    disabled={isBusy}
+                  />
+                  <p className="achievement-message-hint">
+                    Sent with your zap, followed by the game link.
+                  </p>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         <div className="achievement-actions">
           <button
             className="achievement-btn skip"
             onClick={onClose}
           >
-            {isBusy ? "Close" : "Skip"}
+            {isBusy || !canZap ? "Close" : "Skip"}
           </button>
           {walletConnected && (
             <button

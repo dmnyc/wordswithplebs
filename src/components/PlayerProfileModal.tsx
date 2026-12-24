@@ -9,6 +9,7 @@ import { nostrClientById, profileLinkIn } from "../utils/nostrClients";
 import { getDefaultNostrClient } from "../settings/appSettings";
 import { getCurrentUser } from "../nostr/client";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
+import { useIsAnonymous } from "../stores/anonymousStore";
 import "./PlayerProfileModal.css";
 
 interface PlayerProfileModalProps {
@@ -36,6 +37,7 @@ export function PlayerProfileModal({
 }: PlayerProfileModalProps) {
   const [showZapModal, setShowZapModal] = useState(false);
   const myPubkey = getCurrentUser()?.pubkey;
+  const isAnonymous = useIsAnonymous(myPubkey);
   const isSelf = !myPubkey || myPubkey.toLowerCase() === pubkey.toLowerCase();
   const { follows, mute } = useSyncExternalStore(subscribeToModeration, getModeration);
   // null: your follow list hasn't loaded, so Follow can't say which it is yet.
@@ -228,7 +230,7 @@ export function PlayerProfileModal({
         )}
 
         <div className="player-profile-actions">
-          {onZap && !isSelf && (
+          {onZap && !isSelf && !isAnonymous && (
             <button
               type="button"
               className="player-profile-zap-btn"
