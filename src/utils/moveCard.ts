@@ -7,6 +7,7 @@
 import { fetchStillImage } from "./firstFrame";
 import type { BoardTile } from "../types/game";
 import {
+  BINGO_BONUS,
   BOARD_SIZE,
   LETTER_VALUES,
   NOSTR_BONUS_WORDS,
@@ -194,11 +195,23 @@ export const BG = "#121212";
 export const YELLOW = "#ffcc00";
 export const MUTED = "#8a8a8a";
 
+/** "with a Zapathon bonus of 42 and the bonus word SATS ", or nothing. */
+function achievementsAlt(d: Pick<MoveCardData, "bingo" | "zapBonus" | "bonusWords">): string {
+  const parts = [
+    ...(d.bingo ? [`a Zapathon bonus of ${BINGO_BONUS}`] : []),
+    ...((d.zapBonus ?? 0) > 0 ? [`a zap square bonus of ${d.zapBonus}`] : []),
+    ...(d.bonusWords ?? []).map((w) => `the bonus word ${w.toUpperCase()}`),
+  ];
+  const last = parts.pop();
+  if (!last) return "";
+  return `with ${parts.length > 0 ? `${parts.join(", ")} and ` : ""}${last} `;
+}
+
 /** Alt text for the image, for screen readers and the imeta tag. */
 export function moveCardAlt(d: MoveCardData): string {
   return (
     `${d.playerName} played ${d.word} for ${d.points} point${d.points === 1 ? "" : "s"} ` +
-    ((d.zapBonus ?? 0) > 0 ? `with a zap square bonus of ${d.zapBonus} ` : "") +
+    achievementsAlt(d) +
     `in Words With Zaps. Score: ${d.playerName} ${d.playerScore}, ${d.opponentName} ${d.opponentScore}.`
   );
 }
@@ -297,6 +310,80 @@ function fillGradient(ctx: CanvasRenderingContext2D, x: number, y: number, s: nu
   g.addColorStop(0, from);
   g.addColorStop(1, to);
   ctx.fillStyle = g;
+}
+
+type Chip = { text: string; kind?: BonusKind; bolt?: boolean };
+
+/** What the move earned, biggest first. */
+function achievementChips(
+  d: Pick<MoveCardData, "bingo" | "zapBonus" | "bonusWords">,
+  bonusColors = true,
+): Chip[] {
+  return [
+    ...(d.bingo ? [{ text: `Zapathon +${BINGO_BONUS}`, bolt: true }] : []),
+    ...((d.zapBonus ?? 0) > 0 ? [{ text: `Zap square +${d.zapBonus}`, bolt: true }] : []),
+    ...(d.bonusWords ?? []).map((w): Chip =>
+      bonusColors
+        ? { text: `${bonusKind(w) === "nostr" ? "Nostr" : "Bitcoin"} word ${w.toUpperCase()}`, kind: bonusKind(w) }
+        : { text: `Bonus word ${w.toUpperCase()}` },
+    ),
+  ];
+}
+
+const CHIP_GAP = 8;
+
+/** A row of labels from `x`, or centered on `cx`. Labels that don't fit are left out. */
+function drawChips(
+  ctx: CanvasRenderingContext2D,
+  chips: Chip[],
+  at: { x: number; y: number } | { cx: number; y: number },
+  maxWidth: number,
+) {
+  const textFont = `700 17px ${FONT}`;
+  ctx.font = textFont;
+  const row: { chip: Chip; icon: number; w: number }[] = [];
+  let total = 0;
+  for (const chip of chips) {
+    const icon = chip.kind || chip.bolt ? 22 : 0;
+    const w = ctx.measureText(chip.text).width + 26 + icon;
+    const next = total + (row.length > 0 ? CHIP_GAP : 0) + w;
+    if (next > maxWidth) break;
+    row.push({ chip, icon, w });
+    total = next;
+  }
+  let x = "cx" in at ? at.cx - total / 2 : at.x;
+  const y = at.y;
+  ctx.textAlign = "left";
+  for (const { chip, icon, w } of row) {
+    roundRect(ctx, x, y, w, 32, 8);
+    // Solid underneath, so the challenge card's lightning can't show through.
+    ctx.fillStyle = BG;
+    ctx.fill();
+    ctx.fillStyle = chip.kind ? BONUS_STYLE[chip.kind].chip : "rgba(255, 204, 0, 0.14)";
+    ctx.fill();
+    const ink = chip.kind ? BONUS_STYLE[chip.kind].label : YELLOW;
+    if (chip.kind === "nostr") {
+      ctx.save();
+      ctx.translate(x + 10, y + 7);
+      ctx.scale(18 / 33, 18 / 33);
+      ctx.translate(-17.5, -16);
+      ctx.fillStyle = ink;
+      ctx.fill(new Path2D(OSTRICH_PATH));
+      ctx.restore();
+    } else if (chip.bolt) {
+      bolt(ctx, x + 19, y + 16, 20, ink);
+    } else if (chip.kind === "bitcoin") {
+      ctx.fillStyle = ink;
+      ctx.font = `700 19px ${FONT}`;
+      ctx.textBaseline = "middle";
+      ctx.fillText("₿", x + 11, y + 17);
+      ctx.font = textFont;
+    }
+    ctx.fillStyle = ink;
+    ctx.textBaseline = "middle";
+    ctx.fillText(chip.text, x + 13 + icon, y + 17);
+    x += w + CHIP_GAP;
+  }
 }
 
 function bolt(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string) {
@@ -632,50 +719,7 @@ export function drawMoveCard(
   ctx.font = `600 30px ${FONT}`;
   ctx.fillText(d.points === 1 ? "point" : "points", rx + ptsW + 12, pointsY);
 
-  // Bonuses.
-  type Chip = { text: string; kind?: BonusKind; bolt?: boolean };
-  const chips: Chip[] = [
-    ...(d.bingo ? [{ text: "All 7 tiles" }] : []),
-    ...((d.zapBonus ?? 0) > 0 ? [{ text: `Zap square +${d.zapBonus}`, bolt: true }] : []),
-    ...(d.bonusWords ?? []).map((w): Chip =>
-      options.bonusColors
-        ? { text: `${bonusKind(w) === "nostr" ? "Nostr" : "Bitcoin"} word ${w.toUpperCase()}`, kind: bonusKind(w) }
-        : { text: `Bonus word ${w.toUpperCase()}` },
-    ),
-  ];
-  let chipX = rx;
-  const chipY = pointsY + 26;
-  ctx.font = `700 17px ${FONT}`;
-  for (const chip of chips) {
-    const icon = chip.kind || chip.bolt ? 22 : 0;
-    const w = ctx.measureText(chip.text).width + 26 + icon;
-    if (chipX + w > rx + rw) break;
-    roundRect(ctx, chipX, chipY, w, 32, 8);
-    ctx.fillStyle = chip.kind ? BONUS_STYLE[chip.kind].chip : "rgba(255, 204, 0, 0.14)";
-    ctx.fill();
-    const ink = chip.kind ? BONUS_STYLE[chip.kind].label : YELLOW;
-    if (chip.kind === "nostr") {
-      ctx.save();
-      ctx.translate(chipX + 10, chipY + 7);
-      ctx.scale(18 / 33, 18 / 33);
-      ctx.translate(-17.5, -16);
-      ctx.fillStyle = ink;
-      ctx.fill(new Path2D(OSTRICH_PATH));
-      ctx.restore();
-    } else if (chip.bolt) {
-      bolt(ctx, chipX + 19, chipY + 16, 20, ink);
-    } else if (chip.kind === "bitcoin") {
-      ctx.fillStyle = ink;
-      ctx.font = `700 19px ${FONT}`;
-      ctx.textBaseline = "middle";
-      ctx.fillText("₿", chipX + 11, chipY + 17);
-      ctx.font = `700 17px ${FONT}`;
-    }
-    ctx.fillStyle = ink;
-    ctx.textBaseline = "middle";
-    ctx.fillText(chip.text, chipX + 13 + icon, chipY + 17);
-    chipX += w + 8;
-  }
+  drawChips(ctx, achievementChips(d, Boolean(options.bonusColors)), { x: rx, y: pointsY + 26 }, rw);
 
   // Score after the move.
   ctx.textBaseline = "alphabetic";
@@ -829,6 +873,8 @@ export interface ChallengeCardData {
         letters?: { letter: string; isBlank: boolean }[];
         /** A Bitcoin or Nostr bonus word: drawn in bonus-word metal. */
         bonus?: boolean;
+        bingo?: boolean;
+        bonusWords?: string[];
       }
     | { kind: "pass" | "swap" };
 }
@@ -1064,6 +1110,7 @@ export function drawChallengeCard(
       d.opening.bonus ? bonusKind(d.opening.word) : undefined,
       finish,
     );
+    drawChips(ctx, achievementChips(d.opening), { cx: W / 2, y: oy + 62 }, 760);
   } else {
     ctx.font = `700 28px ${FONT}`;
     ctx.fillStyle = "#cfcfcf";
@@ -1213,7 +1260,7 @@ const zapCountLabel = (n: number) => `${n.toLocaleString()} ${n === 1 ? "zap" : 
 export function challengeCardAlt(d: ChallengeCardData): string {
   const opening =
     d.opening.kind === "move"
-      ? `opened with ${d.opening.word.toUpperCase()} for ${d.opening.points} points`
+      ? `opened with ${d.opening.word.toUpperCase()} for ${d.opening.points} points ${achievementsAlt(d.opening)}`.trimEnd()
       : d.opening.kind === "swap"
         ? "opened with a tile swap"
         : "opened with a pass";
