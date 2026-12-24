@@ -8,6 +8,9 @@
  * published when a game ends or prize tiles change. Moves in active games
  * can always be recounted from the game itself.
  *
+ * Each device remembers which relay copy it has already merged, so opening the
+ * app only asks the signer to decrypt a copy it hasn't seen.
+ *
  * Dev and preview builds count every game and sync under a separate key, so
  * prize tiles earned while testing never carry over to the real release.
  */
@@ -15,6 +18,7 @@
 import type { GameState } from "../types/game";
 import { createEvent, fetchOwnEvents, getCurrentUser, publishEvent } from "../nostr/client";
 import { decryptMessage, encryptMessage, hasNip44Support } from "../nostr/encryption";
+import { signerConfirmed } from "../nostr/signerCheck";
 import {
   emptyLedger,
   mergeLedgers,
@@ -33,6 +37,7 @@ const KIND_APP_DATA = 30078;
 const D_TAG = PRIZE_TEST_BUILD ? "wordswithzaps/prizes-dev" : "wordswithzaps/prizes";
 const storageKey = (pubkey: string) =>
   `wwz_prize_ledger_${PRIZE_TEST_BUILD ? "dev_" : ""}${pubkey.toLowerCase()}`;
+const syncKey = (pubkey: string) => `${storageKey(pubkey)}_sync`;
 const PUBLISH_DEBOUNCE_MS = 3000;
 
 let _pubkey: string | null = null;
@@ -75,12 +80,39 @@ function loadLocal(pubkey: string): PrizeLedger {
   }
 }
 
-function saveLocal(): void {
-  if (!_pubkey) return;
+function saveLocal(): boolean {
+  if (!_pubkey) return false;
   try {
     localStorage.setItem(storageKey(_pubkey), JSON.stringify(_ledger));
+    return true;
   } catch (err) {
     console.warn("[Prizes] Couldn't save the ledger locally:", err);
+    return false;
+  }
+}
+
+interface SyncRecord {
+  /** The relay copy this device's ledger already includes. */
+  mergedId?: string;
+  /** Changes meant for the relays haven't reached them yet. */
+  unsent?: boolean;
+}
+
+function loadSync(pubkey: string): SyncRecord {
+  try {
+    // Without the ledger itself, the record says nothing.
+    if (!localStorage.getItem(storageKey(pubkey))) return {};
+    return (JSON.parse(localStorage.getItem(syncKey(pubkey)) ?? "{}") as SyncRecord | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSync(pubkey: string, change: SyncRecord): void {
+  try {
+    localStorage.setItem(syncKey(pubkey), JSON.stringify({ ...loadSync(pubkey), ...change }));
+  } catch {
+    /* The next start decrypts the relay copy again. */
   }
 }
 
@@ -94,19 +126,24 @@ function commit(next: PrizeLedger, { sync }: { sync: boolean }): string[] {
   return awarded;
 }
 
-async function fetchRelayLedger(pubkey: string): Promise<PrizeLedger | null> {
+/** The newest relay copy; `ledger` is null when this device already merged it. */
+async function fetchRelayLedger(
+  pubkey: string,
+): Promise<{ id: string; ledger: PrizeLedger | null } | null> {
   const events = await fetchOwnEvents(pubkey, { kinds: [KIND_APP_DATA], "#d": [D_TAG] });
   const latest = events.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
   if (!latest) return null;
   _lastCreatedAt = Math.max(_lastCreatedAt, latest.created_at ?? 0);
+  if (latest.id && latest.id === loadSync(pubkey).mergedId) return { id: latest.id, ledger: null };
   const ledger = await decodeLedger(await decryptMessage(pubkey, latest.content));
   if (!ledger) throw new Error("The relay ledger couldn't be read; leaving it alone");
-  return ledger;
+  return { id: latest.id, ledger };
 }
 
 async function publishNow(): Promise<void> {
   const pubkey = _pubkey;
   if (!pubkey || getCurrentUser()?.pubkey !== pubkey || !hasNip44Support()) return;
+  if (!(await signerConfirmed(pubkey)) || _pubkey !== pubkey) return;
   const encoded = await encodeLedger(_ledger);
   if (encoded.length > MAX_ENCODED_LEDGER) {
     console.warn("[Prizes] The ledger is too big to encrypt; keeping it on this device only.");
@@ -120,9 +157,13 @@ async function publishNow(): Promise<void> {
   event.created_at = Math.max(Math.floor(Date.now() / 1000), _lastCreatedAt + 1);
   _lastCreatedAt = event.created_at;
   await publishEvent(event);
+  // A change made while this was going out has its own publish waiting.
+  const changedSince = _pubkey === pubkey && (_publishTimer !== null || _publishAgain);
+  saveSync(pubkey, { mergedId: event.id, ...(changedSince ? {} : { unsent: false }) });
 }
 
 function schedulePublish(): void {
+  if (_pubkey) saveSync(_pubkey, { unsent: true });
   if (_publishTimer) clearTimeout(_publishTimer);
   _publishTimer = setTimeout(() => {
     _publishTimer = null;
@@ -155,11 +196,18 @@ export async function startPrizeLedger(pubkey: string): Promise<void> {
   emit();
   if (!hasNip44Support()) return;
   try {
-    const remote = await fetchRelayLedger(pubkey);
+    if (!(await signerConfirmed(pubkey)) || _pubkey !== pubkey) return;
+    const copy = await fetchRelayLedger(pubkey);
     if (_pubkey !== pubkey) return;
+    if (copy && !copy.ledger) {
+      commit(_ledger, { sync: loadSync(pubkey).unsent === true });
+      return;
+    }
+    const remote = copy?.ledger ?? null;
     const merged = remote ? mergeLedgers(_ledger, remote) : _ledger;
     const relayBehind = !remote || JSON.stringify(mergeLedgers(remote, merged)) !== JSON.stringify(remote);
     commit(merged, { sync: relayBehind && Object.keys(merged.games).length > 0 });
+    if (copy && saveLocal()) saveSync(pubkey, { mergedId: copy.id });
   } catch (err) {
     console.warn("[Prizes] Couldn't load the relay ledger:", err);
   }

@@ -4,14 +4,20 @@ import type { GameState, MoveHistory } from "../../src/types/game";
 const ME = "a".repeat(64);
 const OPP = "b".repeat(64);
 
-const relay: { events: { created_at: number; content: string }[] } = { events: [] };
+const relay: { events: { id?: string; created_at: number; content: string }[] } = { events: [] };
+const signer = { decrypts: 0, confirmed: true, publishFails: false, failed: 0 };
 const published: { created_at?: number; content: string; tags: string[][] }[] = [];
 
 vi.mock("../../src/nostr/client", () => ({
   getCurrentUser: () => ({ pubkey: ME }),
   fetchOwnEvents: async () => relay.events,
   createEvent: (kind: number, content: string, tags: string[][]) => ({ kind, content, tags }),
-  publishEvent: async (event: { created_at?: number; content: string; tags: string[][] }) => {
+  publishEvent: async (event: { id?: string; created_at?: number; content: string; tags: string[][] }) => {
+    if (signer.publishFails) {
+      signer.failed++;
+      throw new Error("offline");
+    }
+    event.id = `sent-${published.length}`;
     published.push(event);
     return new Set();
   },
@@ -20,8 +26,12 @@ vi.mock("../../src/nostr/client", () => ({
 vi.mock("../../src/nostr/encryption", () => ({
   hasNip44Support: () => true,
   encryptMessage: async (_pk: string, text: string) => text,
-  decryptMessage: async (_pk: string, text: string) => text,
+  decryptMessage: async (_pk: string, text: string) => {
+    signer.decrypts++;
+    return text;
+  },
 }));
+vi.mock("../../src/nostr/signerCheck", () => ({ signerConfirmed: async () => signer.confirmed }));
 
 // A plain in-memory localStorage (tests run in Node).
 const memory = new Map<string, string>();
@@ -70,6 +80,7 @@ beforeEach(async () => {
   localStorage.clear();
   relay.events = [];
   published.length = 0;
+  Object.assign(signer, { decrypts: 0, confirmed: true, publishFails: false, failed: 0 });
   await store.startPrizeLedger(ME);
 });
 
@@ -130,5 +141,81 @@ describe("prize store", () => {
     await settle();
     expect(published).toHaveLength(0);
     expect(store.getPrizeLedger().earned).toEqual({ "wordsmith-1": 5 });
+  });
+
+  /** Close the app and open it again on the same device. */
+  async function reopen() {
+    store.stopPrizeLedger();
+    await store.startPrizeLedger(ME);
+  }
+
+  it("decrypts a relay copy once, and again only when it changes", async () => {
+    const remote = emptyLedger();
+    remote.earned = { "zapathon-1": 1_800_000_000 };
+    relay.events = [{ id: "one", created_at: 1_800_000_000, content: await encodeLedger(remote) }];
+    await reopen();
+    await reopen();
+    expect(signer.decrypts).toBe(1);
+    expect(store.getPrizeLedger().earned).toEqual({ "zapathon-1": 1_800_000_000 });
+
+    remote.earned["wordsmith-1"] = 1_800_000_005;
+    relay.events = [{ id: "two", created_at: 1_800_000_009, content: await encodeLedger(remote) }];
+    await reopen();
+    expect(signer.decrypts).toBe(2);
+    expect(Object.keys(store.getPrizeLedger().earned)).toHaveLength(2);
+  });
+
+  it("decrypts again when the ledger on this device is gone", async () => {
+    const remote = emptyLedger();
+    remote.earned = { "zapathon-1": 1_800_000_000 };
+    relay.events = [{ id: "one", created_at: 1_800_000_000, content: await encodeLedger(remote) }];
+    await reopen();
+    store.stopPrizeLedger();
+    localStorage.removeItem(`wwz_prize_ledger_dev_${ME}`);
+    await store.startPrizeLedger(ME);
+    expect(signer.decrypts).toBe(2);
+    expect(store.getPrizeLedger().earned).toEqual({ "zapathon-1": 1_800_000_000 });
+  });
+
+  it("sends unsent changes at the next start, without decrypting again", async () => {
+    relay.events = [{ id: "one", created_at: 1_800_000_000, content: await encodeLedger(emptyLedger()) }];
+    await reopen();
+    signer.publishFails = true;
+    store.recordGameState(game(fiveMoves, { status: "completed", winner: ME }));
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(signer.failed).toBe(1));
+    expect(published).toHaveLength(0);
+
+    signer.publishFails = false;
+    await reopen();
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(published).toHaveLength(1));
+    expect(signer.decrypts).toBe(1);
+
+    // Its own copy comes back from the relays: nothing to read or send.
+    await vi.waitFor(() =>
+      expect(localStorage.getItem(`wwz_prize_ledger_dev_${ME}_sync`)).toBe('{"mergedId":"sent-0","unsent":false}'),
+    );
+    relay.events = [{ id: "sent-0", created_at: 1_900_000_000, content: published[0].content }];
+    await reopen();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(signer.decrypts).toBe(1);
+    expect(published).toHaveLength(1);
+  });
+
+  it("asks the signer for nothing until it confirms the account", async () => {
+    signer.confirmed = false;
+    relay.events = [{ id: "one", created_at: 1_800_000_000, content: await encodeLedger(emptyLedger()) }];
+    await reopen();
+    store.recordGameState(game(fiveMoves, { status: "completed", winner: ME }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(signer.decrypts).toBe(0);
+    expect(published).toHaveLength(0);
+
+    signer.confirmed = true;
+    await reopen();
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(published).toHaveLength(1));
+    expect(signer.decrypts).toBe(1);
   });
 });
