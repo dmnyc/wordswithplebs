@@ -1,0 +1,169 @@
+/* The saved reason, on one line */
+.mute-reason-line {
+    flex-basis: 100%;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+    color: #b5b5b5;
+    font-size: 13px;
+}
+
+.mute-reason-saved {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.mute-reason-line button {
+    padding: 4px 0;
+    border: none;
+    background: none;
+    color: #ffcc00;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mute-reason-line button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* The question */
+.mute-reason {
+    flex-basis: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    text-align: left;
+}
+
+.mute-reason-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.mute-reason-question,
+.mute-reason-note {
+    margin: 0;
+}
+
+.mute-reason-question {
+    color: #eaeaea;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.mute-reason-note {
+    margin-bottom: 10px;
+    color: #b5b5b5;
+    font-size: 13px;
+}
+
+.mute-reason-close {
+    display: flex;
+    margin: -6px;
+    padding: 6px;
+    border: none;
+    background: none;
+    color: #b5b5b5;
+    cursor: pointer;
+}
+
+.mute-reason-close svg {
+    width: 18px;
+    height: 18px;
+}
+
+.mute-reason-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.mute-reason-chips + .mute-reason-chips,
+.mute-reason-form {
+    margin-top: 8px;
+}
+
+.mute-reason-chips button {
+    flex: 1 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    background: transparent;
+    color: #eaeaea;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.mute-reason-chips button:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.mute-reason-chips button[aria-pressed="true"] {
+    border-color: rgba(255, 204, 0, 0.5);
+    color: #ffcc00;
+}
+
+.mute-reason-chips svg {
+    width: 16px;
+    height: 16px;
+}
+
+.mute-reason-form {
+    display: flex;
+    gap: 8px;
+}
+
+.mute-reason-form input {
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.3);
+    color: #eaeaea;
+    font: inherit;
+    /* 16px keeps iOS from zooming in on focus */
+    font-size: 16px;
+}
+
+.mute-reason-form button {
+    padding: 6px 16px;
+    border: none;
+    border-radius: 8px;
+    background: #ffcc00;
+    color: #1a1a1a;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.mute-reason-form button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* Two even rows of three, where six across would leave one behind */
+@media (min-width: 500px) {
+    .mute-reason-presets {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+    }
+}

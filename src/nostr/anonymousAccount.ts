@@ -3,16 +3,20 @@
  * and post its moves, but has no wallet and can't write its own posts.
  */
 import { NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
+import { getPublicKey } from "nostr-tools/pure";
+import { hexToBytes } from "@noble/hashes/utils";
 import {
   generateKeypair,
+  getCurrentUser,
   publishNewAccountProfile,
   publishNip65RelayList,
 } from "./client";
-import { cacheProfile } from "./profiles";
+import { cacheProfile, fetchProfileMetadata } from "./profiles";
 import { STARTER_MAX, STARTER_MIN, starterRelaysFor } from "./relayPolicy";
 import {
   clearAnonymousAccount,
   getAnonymousAccount,
+  isAnonymousPubkey,
   saveAnonymousAccount,
   type AnonymousAccount,
 } from "../stores/anonymousStore";
@@ -94,6 +98,23 @@ export function publishAnonymousAccount(account: AnonymousAccount): Promise<void
   })().finally(() => publishing.delete(account.pubkey));
   publishing.set(account.pubkey, run);
   return run;
+}
+
+/**
+ * After signing in with a key: if its profile is a generated one, this is an
+ * anonymous account recovered from a backup, so treat it as one here too.
+ */
+export async function adoptIfAnonymous(secretKeyHex: string): Promise<boolean> {
+  const pubkey = getPublicKey(hexToBytes(secretKeyHex));
+  // Never replace the only copy of another anonymous account's key.
+  if (getAnonymousAccount()) return isAnonymousPubkey(pubkey);
+  const profile = await fetchProfileMetadata(pubkey);
+  if (profile?.wwz_anonymous !== true) return false;
+  // Signed out, or another account was made, while relays answered.
+  if (getCurrentUser()?.pubkey !== pubkey || getAnonymousAccount()) return false;
+  const name = String(profile.display_name || profile.name || "Anonymous player");
+  saveAnonymousAccount({ pubkey, secretKeyHex, name, published: true });
+  return true;
 }
 
 /** Show the generated profile right away, before relays return it. */

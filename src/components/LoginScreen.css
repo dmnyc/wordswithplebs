@@ -1394,3 +1394,13 @@
     color: #b8b8b8;
     text-wrap: balance;
 }
+
+/* The key as a QR code, for signing in on another device */
+.login-key-qr {
+    display: flex;
+    width: fit-content;
+    margin: 4px auto 10px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: #fff;
+}
