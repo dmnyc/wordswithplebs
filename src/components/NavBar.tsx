@@ -33,6 +33,7 @@ import {
   TbLogout,
   TbPhoto,
   TbShare,
+  TbShieldLock,
   TbSparkles,
   TbUserCheck,
   TbUserEdit,
@@ -61,6 +62,7 @@ interface NavBarProps {
   anonymousName?: string;
   /** Turn the anonymous account into a regular one. */
   onKeepAccount?: () => void;
+  onBackUpKey?: () => void;
   onOpenAbout?: () => void;
   onOpenRules?: () => void;
   onShareGame?: () => void;
@@ -104,6 +106,7 @@ export function NavBar({
   onOpenProfileSettings,
   anonymousName,
   onKeepAccount,
+  onBackUpKey,
   onOpenAbout,
   onOpenRules,
   onShareGame,
@@ -391,6 +394,18 @@ export function NavBar({
                 >
                   <TbUserEdit className="menu-icon" aria-hidden="true" />
                   Edit Profile
+                </button>
+              )}
+              {onBackUpKey && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onBackUpKey();
+                  }}
+                >
+                  <TbShieldLock className="menu-icon" aria-hidden="true" />
+                  Back up your key
                 </button>
               )}
               {onOpenRelayList ? (

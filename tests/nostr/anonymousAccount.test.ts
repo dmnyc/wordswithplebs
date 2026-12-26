@@ -16,6 +16,7 @@ vi.mock("../../src/nostr/relayPolicy", async (importOriginal) => ({
 import { connectWithPrivateKey, disconnect, initializeNDK } from "../../src/nostr/client";
 import {
   ANONYMOUS_ABOUT,
+  adoptIfAnonymous,
   createAnonymousAccount,
   keepAnonymousAccount,
   publishAnonymousAccount,
@@ -112,5 +113,27 @@ describe("anonymous account", () => {
     expect(JSON.parse(profiles[0].content)).toEqual({ name: "Robin", display_name: "Robin" });
     expect(sent(10002, account.pubkey)).toHaveLength(1);
     expect(isAnonymousPubkey(account.pubkey)).toBe(false);
+  });
+
+  it("stays anonymous when recovered from a backup on another device", async () => {
+    const account = createAnonymousAccount("Lost Stanza");
+    await publishAnonymousAccount(account);
+    data.clear(); // the other device
+    await connectWithPrivateKey(account.secretKeyHex);
+    expect(isAnonymousPubkey(account.pubkey)).toBe(false);
+    expect(await adoptIfAnonymous(account.secretKeyHex)).toBe(true);
+    expect(getAnonymousAccount()).toEqual({ ...account, published: true });
+  });
+
+  it("leaves a kept account, and another anonymous account's key, alone", async () => {
+    const kept = createAnonymousAccount("Kept Couplet");
+    await publishAnonymousAccount(kept);
+    await keepAnonymousAccount(kept, "Robin");
+    await connectWithPrivateKey(kept.secretKeyHex);
+    expect(await adoptIfAnonymous(kept.secretKeyHex)).toBe(false);
+
+    const other = createAnonymousAccount("Other Ode");
+    expect(await adoptIfAnonymous(kept.secretKeyHex)).toBe(false);
+    expect(getAnonymousAccount()?.pubkey).toBe(other.pubkey);
   });
 });

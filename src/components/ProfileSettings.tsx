@@ -1,9 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { nip19 } from "nostr-tools";
-import { hexToBytes } from "@noble/hashes/utils";
-import { NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
-import { getCurrentUser, getNDK } from "../nostr/client";
-import { encryptToNcryptsec } from "../nostr/keys";
+import { getCurrentUser } from "../nostr/client";
 import { fetchProfileMetadata, updateProfile } from "../nostr/profiles";
 import { uploadImage } from "../nostr/imageUpload";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
@@ -49,11 +46,6 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   const [formState, setFormState] = useState<FormState>(initialFormState);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [backupPassword, setBackupPassword] = useState("");
-  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState("");
-  const [savingSheet, setSavingSheet] = useState<"sheet" | "encrypted" | null>(
-    null,
-  );
   // A restore publishes a profile too; saving at the same time would race it.
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +56,6 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   const bannerInputRef = useRef<HTMLInputElement>(null);
 
   const user = getCurrentUser();
-  const isNsecUser = getNDK().signer instanceof NDKPrivateKeySigner;
   const npub = useMemo(
     () => user?.npub || (user?.pubkey ? nip19.npubEncode(user.pubkey) : null),
     [user?.npub, user?.pubkey],
@@ -222,65 +213,6 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
       }
     },
     [onClose],
-  );
-
-  /**
-   * Builds and saves a key backup sheet (PDF). The PDF writer loads on first
-   * use. Plain by default; with `password`, the encrypted (ncryptsec) sheet.
-   */
-  const saveKeySheet = useCallback(
-    async (password?: string) => {
-      const signer = getNDK().signer;
-      if (!(signer instanceof NDKPrivateKeySigner)) return;
-      const privKeyHex = signer.privateKey;
-      if (!privKeyHex || !user?.npub) return;
-
-      if (password !== undefined) {
-        if (password.length < 8) {
-          onToast?.("Use a password with at least 8 characters", "error");
-          return;
-        }
-        if (password !== backupPasswordConfirm) {
-          onToast?.("The passwords don't match", "error");
-          return;
-        }
-      }
-
-      setSavingSheet(password !== undefined ? "encrypted" : "sheet");
-      try {
-        // Let "Encrypting..." render before the slow, synchronous scrypt runs.
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        const { buildBackupSheet, backupSheetFilename, saveBlob } = await import(
-          "../utils/backupSheet"
-        );
-        const encrypted = password !== undefined;
-        const blob = buildBackupSheet({
-          npub: user.npub,
-          name: formState.displayName || formState.name,
-          ...(encrypted
-            ? { ncryptsec: encryptToNcryptsec(privKeyHex, password) }
-            : { nsec: nip19.nsecEncode(hexToBytes(privKeyHex)) }),
-        });
-        if (await saveBlob(blob, backupSheetFilename(user.npub, encrypted))) {
-          if (encrypted) {
-            setBackupPassword("");
-            setBackupPasswordConfirm("");
-          }
-          onToast?.(
-            encrypted ? "Encrypted backup sheet saved" : "Backup sheet saved",
-            "success",
-          );
-        }
-      } catch (err) {
-        onToast?.(
-          err instanceof Error ? err.message : "Couldn't create the backup sheet",
-          "error",
-        );
-      } finally {
-        setSavingSheet(null);
-      }
-    },
-    [user?.npub, formState.displayName, formState.name, backupPasswordConfirm, onToast],
   );
 
   const displayNameForPreview =
@@ -567,70 +499,6 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
                 </details>
               )}
             </div>
-
-            {/* Key backup for private-key users */}
-            {isNsecUser && (
-              <div className="profile-key-backup">
-                <span className="profile-key-backup-label">Back up your key</span>
-                <span className="profile-form-hint">
-                  Your key is saved only in this browser. A backup sheet is
-                  one page with your key and a QR code; anyone who has it can
-                  sign in as you.
-                </span>
-                <button
-                  className="profile-btn primary profile-key-backup-sheet"
-                  onClick={() => saveKeySheet()}
-                  disabled={savingSheet !== null}
-                  type="button"
-                >
-                  {savingSheet === "sheet"
-                    ? "Preparing..."
-                    : "Download backup sheet (PDF)"}
-                </button>
-
-                <span className="profile-key-backup-label">
-                  Encrypted sheet (ncryptsec)
-                </span>
-                <span className="profile-form-hint">
-                  Locked with a password, which isn&apos;t printed on the
-                  sheet. You&apos;ll need both to sign in.
-                </span>
-                <input
-                  type="password"
-                  className="profile-input"
-                  placeholder="Choose a password (8+ characters)"
-                  autoComplete="new-password"
-                  value={backupPassword}
-                  onChange={(e) => setBackupPassword(e.target.value)}
-                  disabled={savingSheet !== null}
-                />
-                <div className="profile-key-backup-row">
-                  <input
-                    type="password"
-                    className="profile-input"
-                    placeholder="Type it again"
-                    autoComplete="new-password"
-                    value={backupPasswordConfirm}
-                    onChange={(e) => setBackupPasswordConfirm(e.target.value)}
-                    disabled={savingSheet !== null}
-                  />
-                  <button
-                    className="profile-btn secondary"
-                    onClick={() => saveKeySheet(backupPassword)}
-                    disabled={
-                      !backupPassword ||
-                      !backupPasswordConfirm ||
-                      savingSheet !== null
-                    }
-                    type="button"
-                  >
-                    {savingSheet === "encrypted"
-                      ? "Encrypting..."
-                      : "Download encrypted sheet"}
-                  </button>
-                </div>
-              </div>
-            )}
 
             {/* Actions */}
             <div className="profile-actions">

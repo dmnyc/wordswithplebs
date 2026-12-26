@@ -34,6 +34,7 @@ import {
 import { clearGamestrCache } from "./nostr/gamestr";
 import { getLateSignerAnswers, subscribeToLateSignerAnswers } from "./nostr/signerCheck";
 import { getZapAnimationEnabled } from "./settings/appSettings";
+import { getSignerDisplayLabel } from "./utils/signerEnvironment";
 import { publishAnonymousAccount } from "./nostr/anonymousAccount";
 import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
 import { otherPlayer } from "./utils/otherPlayer";
@@ -53,6 +54,8 @@ function zapAnimationAllowed(): boolean {
 // Rarely opened, heavy panels load on first use instead of with the app.
 const WalletSettings = lazy(() => import("./components/WalletSettings"));
 const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
+const KeyBackupModal = lazy(() => import("./components/KeyBackupModal"));
+const DisconnectModal = lazy(() => import("./components/DisconnectModal"));
 const KeepAccountModal = lazy(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.KeepAccountModal })),
 );
@@ -160,6 +163,9 @@ function App() {
     user && deviceAnonymousAccount?.pubkey === user.pubkey ? deviceAnonymousAccount : null;
   const isAnonymous = Boolean(anonymousAccount);
   const [anonymousDialog, setAnonymousDialog] = useState<"keep" | "leave" | null>(null);
+  const [showKeyBackup, setShowKeyBackup] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const handleBackUpKey = useCallback(() => setShowKeyBackup(true), []);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
   const [showNoteComposer, setShowNoteComposer] = useState(false);
   // For announcements from the app: only keys in the site's nostr.json see it.
@@ -672,9 +678,11 @@ function App() {
     setScreen("login");
   };
 
-  // Leaving an anonymous account deletes its only key, so ask first.
+  // Leaving an anonymous account deletes its only key, and disconnecting
+  // removes a key this browser was holding, so ask first.
   const handleDisconnectClick = () => {
     if (isAnonymous) setAnonymousDialog("leave");
+    else if (authMethod === "private-key") setConfirmDisconnect(true);
     else void handleDisconnect();
   };
 
@@ -710,6 +718,7 @@ function App() {
             onDisconnect={handleDisconnectClick}
             anonymousName={anonymousAccount?.name}
             onKeepAccount={handleKeepAccount}
+            onBackUpKey={handleBackUpKey}
             onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             walletConnected={walletReady}
             walletBalance={walletState.balance}
@@ -754,6 +763,7 @@ function App() {
             onDisconnect={handleDisconnectClick}
             anonymousName={anonymousAccount?.name}
             onKeepAccount={handleKeepAccount}
+            onBackUpKey={handleBackUpKey}
             onBackToLobby={handleBackToLobby}
             onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             collapsible
@@ -811,6 +821,28 @@ function App() {
           <ProfileSettings
             onClose={handleCloseProfileSettings}
             onToast={showToast}
+          />
+        )}
+
+        {showKeyBackup && user && (
+          <KeyBackupModal
+            pubkey={user.pubkey}
+            signerName={getSignerDisplayLabel(authMethod)}
+            onClose={() => setShowKeyBackup(false)}
+          />
+        )}
+
+        {confirmDisconnect && user && !isAnonymous && (
+          <DisconnectModal
+            onClose={() => setConfirmDisconnect(false)}
+            onBackUp={() => {
+              setConfirmDisconnect(false);
+              handleBackUpKey();
+            }}
+            onDisconnect={() => {
+              setConfirmDisconnect(false);
+              void handleDisconnect();
+            }}
           />
         )}
 
