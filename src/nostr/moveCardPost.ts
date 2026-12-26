@@ -24,7 +24,7 @@ export interface MediaAttachment {
   blurhash?: string;
 }
 
-const UPLOAD_TIMEOUT_MS = 45000;
+const UPLOAD_TIMEOUT_MS = 30000;
 
 /**
  * Upload the move image the player already saw in the preview. Throws if the
