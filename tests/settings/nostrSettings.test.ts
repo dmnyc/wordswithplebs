@@ -42,6 +42,8 @@ import {
 import {
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
+  getTurnScreenEnabled,
+  setTurnScreenEnabled,
 } from "../../src/settings/appSettings";
 
 function createMemoryStorage(): Storage {
@@ -126,6 +128,14 @@ describe("nostrSettings & zapNudgeDefaultAmount sync", () => {
     setZapNudgeDefaultAmount(-5);
     setZapNudgeDefaultAmount(Number.NaN);
     expect(getZapNudgeDefaultAmount()).toBe(84);
+  });
+
+  it("keeps the after-move screen on until it's switched off, and syncs the choice", async () => {
+    expect(getTurnScreenEnabled()).toBe(true);
+    setTurnScreenEnabled(false);
+    await flushPendingSettingsSync();
+    expect(getTurnScreenEnabled()).toBe(false);
+    expect(JSON.parse(publishedEvents[0].content).turnScreen).toBe(false);
   });
 
   it("preserves pending local updates during syncSettingsOnLogin", async () => {

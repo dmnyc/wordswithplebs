@@ -56,6 +56,7 @@ import {
   getPublishToLeaderboard,
   setPublishToLeaderboard,
   getMoveCardsEnabled,
+  getTurnScreenEnabled,
 } from "../settings/appSettings";
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import ZapNudgeModal from "./ZapNudgeModal";
@@ -277,6 +278,12 @@ export function GameView({
   showZapModalRef.current = showZapModal;
   const devBonusPreviewToggleRef = useRef(0);
 
+  /** Open Share & Zap for the move just made, unless it's switched off in the menu. */
+  const openTurnScreen = useCallback(() => {
+    if (getTurnScreenEnabled()) setShowZapModal(true);
+    else setPendingMoveSummary(null);
+  }, []);
+
   const schedulePostMoveShare = useCallback((delayMs: number) => {
     if (postMoveModalTimeoutRef.current !== null) {
       window.clearTimeout(postMoveModalTimeoutRef.current);
@@ -286,9 +293,9 @@ export function GameView({
       postMoveModalTimeoutRef.current = null;
       if (!pendingPostMoveShareRef.current) return;
       pendingPostMoveShareRef.current = false;
-      setShowZapModal(true);
+      openTurnScreen();
     }, delayMs);
-  }, []);
+  }, [openTurnScreen]);
 
   const handleBonusCelebrationClose = useCallback(() => {
     setBonusCelebration((prev) => (prev.open ? { ...prev, open: false } : prev));
@@ -1103,7 +1110,8 @@ export function GameView({
       showVictoryCelebration ||
       showGameOverModal ||
       (!challenge && (summary.kind !== "move" || !summary.board)) ||
-      !getMoveCardsEnabled()
+      !getMoveCardsEnabled() ||
+      !getTurnScreenEnabled()
     ) {
       setMoveImage(null);
       setMoveImageStatus("none");
@@ -1496,7 +1504,7 @@ export function GameView({
         kind: "skip",
         skipReason: "swap",
       });
-      setShowZapModal(true);
+      openTurnScreen();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Exchange failed";
       onToast?.(message, "error");
@@ -1504,7 +1512,7 @@ export function GameView({
 
     setExchangeMode(false);
     setExchangeSelection([]);
-  }, [exchangeSelection, availableRack, exchange, onToast, gameState]);
+  }, [exchangeSelection, availableRack, exchange, onToast, gameState, openTurnScreen]);
 
   const handleCopyLink = useCallback(async () => {
     try {
@@ -1979,7 +1987,7 @@ export function GameView({
           kind: "skip",
           skipReason: "pass",
         });
-        setShowZapModal(true);
+        openTurnScreen();
       }
       if (confirmAction === "abandon") {
         await declareAbandoned();
@@ -2005,6 +2013,7 @@ export function GameView({
     resign,
     pass,
     gameState,
+    openTurnScreen,
   ]);
 
   const handleCloseConfirm = useCallback(() => {
