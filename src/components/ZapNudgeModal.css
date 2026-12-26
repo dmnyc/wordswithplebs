@@ -70,61 +70,6 @@
     margin: 0;
 }
 
-.zap-summary {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 12px;
-    padding: 12px 14px;
-    margin-bottom: 12px;
-    display: grid;
-    gap: 8px;
-}
-
-.zap-summary-top {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.zap-summary-word {
-    color: #fff;
-    font-size: 19px;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-}
-
-.zap-summary-points {
-    color: #ffcc00;
-    font-weight: 600;
-    font-size: 14px;
-    white-space: nowrap;
-}
-
-.zap-summary-scores {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-}
-
-.zap-summary-scores div {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: rgba(255, 255, 255, 0.04);
-    border-radius: 8px;
-    padding: 7px 10px;
-}
-
-.zap-summary-label {
-    color: #9a9a9a;
-    font-size: 12px;
-}
-
-.zap-summary-value {
-    color: #fff;
-    font-weight: 700;
-}
-
 .zap-section {
     margin-bottom: 12px;
 }
@@ -250,12 +195,6 @@
     color: #ff8f8f;
 }
 
-.zap-wallet-cta {
-    display: grid;
-    gap: 8px;
-    align-items: start;
-}
-
 .zap-checkbox {
     display: flex;
     align-items: center;
@@ -267,27 +206,6 @@
 
 .zap-checkbox input {
     accent-color: #ffcc00;
-}
-
-.zap-share-stack {
-    display: grid;
-    gap: 8px;
-    margin-bottom: 12px;
-}
-
-.zap-share-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.zap-share-stack h3 {
-    color: #9a9a9a;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    margin: 0;
 }
 
 .zap-memo-field {
@@ -336,32 +254,6 @@
     cursor: not-allowed;
 }
 
-.zap-memo-hint {
-    font-size: 12px;
-    color: #7a7a7a;
-}
-
-.zap-preview {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 12px;
-    padding: 10px 12px;
-    margin: 0;
-}
-
-.zap-preview-title {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #9a9a9a;
-    margin-bottom: 4px;
-}
-
-.zap-thread-status {
-    font-size: 12px;
-    color: #d6b64c;
-    margin: 0 0 8px;
-}
-
 .zap-preview-content {
     margin: 0 0 10px;
     white-space: pre-wrap;
@@ -402,19 +294,6 @@
 .zap-btn:disabled {
     opacity: 0.6;
     cursor: not-allowed;
-}
-
-.zap-save-setting {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: #9a9a9a;
-    font-size: 12px;
-    cursor: pointer;
-}
-
-.zap-save-setting input {
-    accent-color: #ffcc00;
 }
 
 .zap-btn.secondary {
@@ -505,20 +384,10 @@
         margin-bottom: 10px;
     }
 
-    .zap-summary {
-        padding: 10px 12px;
-        margin-bottom: 10px;
-    }
-
     .zap-actions {
         flex-direction: column;
         align-items: stretch;
         gap: 10px;
-    }
-
-    .zap-save-setting {
-        font-size: 13px;
-        min-height: 28px;
     }
 
     .zap-modal .zap-actions .zap-btn.primary,
@@ -530,19 +399,6 @@
         font-size: 15px;
         border-radius: 10px;
     }
-}
-
-.zap-preview .note-preview {
-    margin-top: 4px;
-    padding: 10px;
-}
-
-.zap-preview .note-preview-header {
-    margin-bottom: 8px;
-}
-
-.zap-preview .note-preview-image {
-    margin: 8px 0;
 }
 
 .zap-image-note {
@@ -565,17 +421,197 @@
     gap: 8px;
 }
 
-.zap-error-action {
-    background: rgba(255, 255, 255, 0.1);
-    border: none;
-    border-radius: 6px;
+/* After a move: two switches, then exactly what goes out. */
+.turn-header {
+    align-items: flex-start;
+}
+
+.turn-points {
     color: #fff;
-    font-size: 12px;
+}
+
+.turn-next {
+    margin: 4px 0 0;
+    color: #9a9a9a;
+    font-size: 13px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+
+.turn-options {
+    margin-bottom: 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.turn-option + .turn-option {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.turn-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 48px;
+    padding: 0 14px;
+    color: #eaeaea;
+    font-size: 15px;
     font-weight: 600;
-    padding: 6px 10px;
+}
+
+label.turn-switch {
     cursor: pointer;
 }
 
-.zap-error-action:hover {
-    background: rgba(255, 255, 255, 0.18);
+.turn-switch > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.turn-switch input {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 42px;
+    height: 24px;
+    margin: 0;
+    border-radius: 999px;
+    background: #3a3a3a;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.turn-switch input::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #cfcfcf;
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.turn-switch input:checked {
+    background: #ffcc00;
+}
+
+.turn-switch input:checked::after {
+    transform: translateX(18px);
+    background: #1a1a1a;
+}
+
+.turn-switch input:focus-visible {
+    outline: 2px solid #ffcc00;
+    outline-offset: 2px;
+}
+
+.turn-switch input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.turn-amounts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.5fr);
+    gap: 6px;
+    padding: 0 14px 14px;
+}
+
+.turn-amounts .zap-amount-btn {
+    min-height: 40px;
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
+.turn-amounts .zap-amount-custom-input {
+    padding-right: 24px;
+    background-position: right 9px center;
+    font-size: 16px; /* keeps iOS from zooming on focus */
+}
+
+.turn-link {
+    flex-shrink: 0;
+    min-height: 40px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #ffcc00;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.turn-link:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.turn-link:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.turn-memo {
+    margin: 10px 0 0;
+}
+
+.turn-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.turn-actions .zap-btn {
+    width: 100%;
+    min-width: 0;
+    border-radius: 10px;
+    font-size: 15px;
+}
+
+.turn-actions .zap-btn.primary {
+    position: relative;
+    min-height: 46px;
+    padding: 12px 16px;
+}
+
+/* A soft glow that breathes until the button is pressed. */
+.turn-actions .primary.glowing:not(:disabled)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 14px 2px rgba(255, 204, 0, 0.6);
+    pointer-events: none;
+    animation: turn-glow 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes turn-glow {
+    from {
+        opacity: 0.25;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .turn-actions .primary.glowing:not(:disabled)::after {
+        animation: none;
+        opacity: 0.6;
+    }
+}
+
+.turn-actions .turn-skip {
+    min-height: 40px;
+    margin-bottom: -8px;
+    background: none;
+    color: #9a9a9a;
+    font-size: 14px;
+}
+
+.turn-actions .turn-skip:hover:not(:disabled) {
+    color: #fff;
 }
