@@ -40,6 +40,7 @@ interface GameOverModalProps {
     gamestrEventId?: string,
     media?: MediaAttachment | null,
     target?: ResultPostTarget,
+    snapshotFailed?: boolean,
   ) => Promise<void>;
   /** For the post preview. */
   authorName: string;
@@ -195,9 +196,7 @@ export function GameOverModal({
   const [willShare, setWillShare] = useState(
     () => canShare && getShareToNostrDefault(),
   );
-  const [includeImage, setIncludeImage] = useState(true);
   const [postTarget, setPostTarget] = useState<ResultPostTarget>("thread");
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -210,9 +209,7 @@ export function GameOverModal({
     );
     setIsSending(false);
     setWillShare(canShare && getShareToNostrDefault());
-    setIncludeImage(true);
     setPostTarget("thread");
-    setError(null);
   }, [open, canShare]);
 
   const customAmountValue = useMemo(() => {
@@ -235,7 +232,7 @@ export function GameOverModal({
 
   const imageReady = resultImageStatus === "ready" && Boolean(resultImage);
   const withImage =
-    canShare && willShare && imageReady && includeImage && Boolean(onUploadResultImage);
+    canShare && willShare && imageReady && Boolean(onUploadResultImage);
 
   const handleSend = async () => {
     if (isSending) return;
@@ -251,21 +248,17 @@ export function GameOverModal({
     const shouldPublishLeaderboard =
       leaderboardEnabled && onPublishLeaderboard;
 
-    // Upload the snapshot before anything goes out. If it fails, nothing is
-    // posted and the player can retry or post without it.
+    // Upload the snapshot before anything goes out. If it fails, the result is
+    // posted as text only and the toast says so.
     let media: MediaAttachment | null = null;
+    let snapshotFailed = false;
     if (shouldShare && withImage && onUploadResultImage) {
       setIsSending(true);
-      setError(null);
       try {
         media = await onUploadResultImage();
       } catch (err) {
-        const reason = err instanceof Error ? err.message : "unknown error";
-        setError(
-          `The snapshot didn't upload (${reason}). Nothing was posted.`,
-        );
-        setIsSending(false);
-        return;
+        console.warn("Result snapshot not uploaded:", err);
+        snapshotFailed = true;
       }
     }
 
@@ -284,7 +277,7 @@ export function GameOverModal({
       }
       if (shouldShare) {
         try {
-          await onShareResult(gamestrEventId ?? undefined, media, postTarget);
+          await onShareResult(gamestrEventId ?? undefined, media, postTarget, snapshotFailed);
         } catch {
           // toast handled inside onShareResult
         }
@@ -373,24 +366,6 @@ export function GameOverModal({
       </div>
     ) : (
       <div className="gameover-footer">
-        {error && (
-          <div className="zap-error" role="alert">
-            <span>{error}</span>
-            {withImage && (
-              <button
-                type="button"
-                className="zap-error-action"
-                disabled={isSending}
-                onClick={() => {
-                  setIncludeImage(false);
-                  setError(null);
-                }}
-              >
-                Post without snapshot
-              </button>
-            )}
-          </div>
-        )}
         <button
           className="gameover-action-btn"
           type="button"

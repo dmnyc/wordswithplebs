@@ -14,6 +14,7 @@ import './motion.css'
 //   http://localhost:<port>/?demo=prizereveal  (new prize tiles on the end screen)
 //   http://localhost:<port>/?demo=prizetiles  (the prize tiles page, with a made-up history)
 //   http://localhost:<port>/?demo=prizeshare  (mockups of the image posted with a prize tile)
+//   http://localhost:<port>/?demo=note  (the note composer; posting is faked)
 const DEMOS = {
   motion: () => import('./scripts/motion-demo'),
   notifications: () => import('./scripts/notifications-demo'),
@@ -24,6 +25,7 @@ const DEMOS = {
   prizereveal: () => import('./scripts/prize-reveal-demo'),
   prizetiles: () => import('./scripts/prize-tiles-demo'),
   prizeshare: () => import('./scripts/prize-share-demo'),
+  note: () => import('./scripts/note-demo'),
 } as const
 
 const demoName = new URLSearchParams(window.location.search).get('demo')

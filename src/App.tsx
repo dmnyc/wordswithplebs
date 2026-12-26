@@ -69,10 +69,13 @@ const KeepAccountModal = lazy(() =>
 const LeaveAnonymousModal = lazy(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.LeaveAnonymousModal })),
 );
+const NoteComposer = lazy(() => import("./components/NoteComposer"));
 /** How often to retry publishing an anonymous profile that hasn't gone out. */
 const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
+import ComposeFab from "./components/ComposeFab";
+import { useIsAnnouncer } from "./hooks/useIsAnnouncer";
 
 type Screen = "login" | "lobby" | "game";
 
@@ -170,6 +173,9 @@ function App() {
   const isAnonymous = Boolean(anonymousAccount);
   const [anonymousDialog, setAnonymousDialog] = useState<"keep" | "leave" | null>(null);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
+  const [showNoteComposer, setShowNoteComposer] = useState(false);
+  // For announcements from the app: only keys in the site's nostr.json see it.
+  const canAnnounce = useIsAnnouncer(isAnonymous ? null : user?.pubkey);
 
   // Usually published before sign-in; this covers starting offline.
   useEffect(() => {
@@ -819,6 +825,11 @@ function App() {
         </>
       )}
 
+      {/* Lobby only: in a game it would sit on the rack and controls. */}
+      {screen === "lobby" && canAnnounce && (
+        <ComposeFab onClick={() => setShowNoteComposer(true)} />
+      )}
+
       {screen === "game" && gameSession && (
         <>
           <NavBar
@@ -892,6 +903,14 @@ function App() {
           <ProfileSettings
             onClose={handleCloseProfileSettings}
             onToast={showToast}
+          />
+        )}
+
+        {showNoteComposer && canAnnounce && user && (
+          <NoteComposer
+            key={user.pubkey}
+            pubkey={user.pubkey}
+            onClose={() => setShowNoteComposer(false)}
           />
         )}
 
