@@ -1,4 +1,12 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useSyncExternalStore,
+  lazy,
+  Suspense,
+} from "react";
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
@@ -24,6 +32,7 @@ import {
   stopUserGamesSync,
 } from "./stores/userGamesStore";
 import { clearGamestrCache } from "./nostr/gamestr";
+import { getLateSignerAnswers, subscribeToLateSignerAnswers } from "./nostr/signerCheck";
 import { getZapAnimationEnabled } from "./settings/appSettings";
 import { getSignerDisplayLabel } from "./utils/signerEnvironment";
 import { publishAnonymousAccount } from "./nostr/anonymousAccount";
@@ -46,16 +55,20 @@ function zapAnimationAllowed(): boolean {
 const WalletSettings = lazy(() => import("./components/WalletSettings"));
 const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
 const KeyBackupModal = lazy(() => import("./components/KeyBackupModal"));
+const DisconnectModal = lazy(() => import("./components/DisconnectModal"));
 const KeepAccountModal = lazy(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.KeepAccountModal })),
 );
 const LeaveAnonymousModal = lazy(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.LeaveAnonymousModal })),
 );
+const NoteComposer = lazy(() => import("./components/NoteComposer"));
 /** How often to retry publishing an anonymous profile that hasn't gone out. */
 const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
+import ComposeFab from "./components/ComposeFab";
+import { useIsAnnouncer } from "./hooks/useIsAnnouncer";
 
 type Screen = "login" | "lobby" | "game";
 
@@ -151,8 +164,12 @@ function App() {
   const isAnonymous = Boolean(anonymousAccount);
   const [anonymousDialog, setAnonymousDialog] = useState<"keep" | "leave" | null>(null);
   const [showKeyBackup, setShowKeyBackup] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const handleBackUpKey = useCallback(() => setShowKeyBackup(true), []);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
+  const [showNoteComposer, setShowNoteComposer] = useState(false);
+  // For announcements from the app: only keys in the site's nostr.json see it.
+  const canAnnounce = useIsAnnouncer(isAnonymous ? null : user?.pubkey);
 
   // Usually published before sign-in; this covers starting offline.
   useEffect(() => {
@@ -376,6 +393,13 @@ function App() {
     }
   }, [isConnected, screen, prefillGameId]);
 
+  // Reads wait for the signer to confirm the account. When it answers only
+  // after they gave up, the effects that start them run again.
+  const lateSignerAnswers = useSyncExternalStore(
+    subscribeToLateSignerAnswers,
+    getLateSignerAnswers,
+  );
+
   useEffect(() => {
     if (!isConnected || !user?.pubkey) {
       setWalletRestoredForPubkey(null);
@@ -393,7 +417,7 @@ function App() {
     return () => {
       canceled = true;
     };
-  }, [isConnected, restoreWalletForUser, user?.pubkey]);
+  }, [isConnected, restoreWalletForUser, user?.pubkey, lateSignerAnswers]);
 
   // True from sign-in until the saved-wallet restore has finished, so the UI
   // can say it's looking instead of asking a returning user to set one up.
@@ -584,7 +608,7 @@ function App() {
       stopSubscriptions();
       stopUserGamesSync();
     };
-  }, [isConnected, user?.pubkey]);
+  }, [isConnected, user?.pubkey, lateSignerAnswers]);
 
   const handleConnected = () => {
     setScreen("lobby");
@@ -654,9 +678,11 @@ function App() {
     setScreen("login");
   };
 
-  // Leaving an anonymous account deletes its only key, so ask first.
+  // Leaving an anonymous account deletes its only key, and disconnecting
+  // removes a key this browser was holding, so ask first.
   const handleDisconnectClick = () => {
     if (isAnonymous) setAnonymousDialog("leave");
+    else if (authMethod === "private-key") setConfirmDisconnect(true);
     else void handleDisconnect();
   };
 
@@ -699,6 +725,7 @@ function App() {
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
+            walletUnreachable={walletState.unreachable}
             walletType={walletType}
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
@@ -723,6 +750,11 @@ function App() {
         </>
       )}
 
+      {/* Lobby only: in a game it would sit on the rack and controls. */}
+      {screen === "lobby" && canAnnounce && (
+        <ComposeFab onClick={() => setShowNoteComposer(true)} />
+      )}
+
       {screen === "game" && gameSession && (
         <>
           <NavBar
@@ -740,6 +772,7 @@ function App() {
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
+            walletUnreachable={walletState.unreachable}
             walletType={walletType}
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
@@ -796,6 +829,28 @@ function App() {
             pubkey={user.pubkey}
             signerName={getSignerDisplayLabel(authMethod)}
             onClose={() => setShowKeyBackup(false)}
+          />
+        )}
+
+        {confirmDisconnect && user && !isAnonymous && (
+          <DisconnectModal
+            onClose={() => setConfirmDisconnect(false)}
+            onBackUp={() => {
+              setConfirmDisconnect(false);
+              handleBackUpKey();
+            }}
+            onDisconnect={() => {
+              setConfirmDisconnect(false);
+              void handleDisconnect();
+            }}
+          />
+        )}
+
+        {showNoteComposer && canAnnounce && user && (
+          <NoteComposer
+            key={user.pubkey}
+            pubkey={user.pubkey}
+            onClose={() => setShowNoteComposer(false)}
           />
         )}
 

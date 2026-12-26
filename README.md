@@ -53,7 +53,7 @@ The full rules are in the app: tap the rules button next to the score during a g
 - **Copy:** copy the key to a password manager. The clipboard is cleared after a minute.
 - **Encrypted sheet:** the same sheet with an `ncryptsec` (NIP-49), which needs a password to unlock.
 
-The app picks a few relays for your new account, and you can change them before you start. To back up later, open the menu and choose **Back up your key**. It makes the same sheets, and can show your key as a QR code to scan with another device. If your key is in an extension or signer app, you can enter it there to make a sheet; it's checked against your account and not kept.
+The app picks a few relays for your new account, and you can change them before you start. To back up later, open the menu and choose **Back up your key**. It makes the same sheets, and can show your key as a QR code to scan with another device. If your key is in an extension or signer app, you can enter it there to make a sheet; it's checked against your account and not kept. Disconnecting removes a key saved in the browser, so the app offers a backup first.
 
 ### Already on Nostr
 

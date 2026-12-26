@@ -3,7 +3,10 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({
   uploadToBlossom: vi.fn(),
 }));
-vi.mock("../../src/nostr/blossom", () => ({ uploadToBlossom: mocks.uploadToBlossom }));
+vi.mock("../../src/nostr/blossom", () => ({
+  DEFAULT_BLOSSOM_SERVER: "https://blossom.band",
+  uploadToBlossom: mocks.uploadToBlossom,
+}));
 
 import { imetaTag, uploadMoveCard, withMediaLine } from "../../src/nostr/moveCardPost";
 import type { MoveCardData } from "../../src/utils/moveCard";
@@ -77,7 +80,7 @@ describe("move image on move posts", () => {
     });
   });
 
-  it("throws when the upload fails or takes too long, so nothing unpreviewed is posted", async () => {
+  it("throws when the upload fails or takes too long, so the post goes out without it", async () => {
     mocks.uploadToBlossom.mockRejectedValue(new Error("Upload failed: 401"));
     await expect(uploadMoveCard(new Blob(["png"]), DATA)).rejects.toThrow("Upload failed: 401");
 

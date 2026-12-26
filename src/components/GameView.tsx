@@ -56,6 +56,7 @@ import {
   getPublishToLeaderboard,
   setPublishToLeaderboard,
   getMoveCardsEnabled,
+  getTurnScreenEnabled,
 } from "../settings/appSettings";
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import ZapNudgeModal from "./ZapNudgeModal";
@@ -102,6 +103,9 @@ import { CanvasBlockedError, type ImageStatus } from "../utils/canvasReadback";
 export interface ThreadRequest {
   postId?: string;
 }
+
+/** Added to the toast when a post went out without its snapshot. */
+const NO_SNAPSHOT_NOTE = "The snapshot didn't upload, so it's text only.";
 
 interface GameViewProps {
   gameId: string;
@@ -274,6 +278,12 @@ export function GameView({
   showZapModalRef.current = showZapModal;
   const devBonusPreviewToggleRef = useRef(0);
 
+  /** Open Share & Zap for the move just made, unless it's switched off in the menu. */
+  const openTurnScreen = useCallback(() => {
+    if (getTurnScreenEnabled()) setShowZapModal(true);
+    else setPendingMoveSummary(null);
+  }, []);
+
   const schedulePostMoveShare = useCallback((delayMs: number) => {
     if (postMoveModalTimeoutRef.current !== null) {
       window.clearTimeout(postMoveModalTimeoutRef.current);
@@ -283,9 +293,9 @@ export function GameView({
       postMoveModalTimeoutRef.current = null;
       if (!pendingPostMoveShareRef.current) return;
       pendingPostMoveShareRef.current = false;
-      setShowZapModal(true);
+      openTurnScreen();
     }, delayMs);
-  }, []);
+  }, [openTurnScreen]);
 
   const handleBonusCelebrationClose = useCallback(() => {
     setBonusCelebration((prev) => (prev.open ? { ...prev, open: false } : prev));
@@ -1100,7 +1110,8 @@ export function GameView({
       showVictoryCelebration ||
       showGameOverModal ||
       (!challenge && (summary.kind !== "move" || !summary.board)) ||
-      !getMoveCardsEnabled()
+      !getMoveCardsEnabled() ||
+      !getTurnScreenEnabled()
     ) {
       setMoveImage(null);
       setMoveImageStatus("none");
@@ -1122,7 +1133,14 @@ export function GameView({
         opponent: { name: opponentLabel, picture: opponentPicture ?? undefined },
         opening:
           summary.kind === "move"
-            ? { kind: "move", word: summary.word, points: summary.points, bonus: isBonus }
+            ? {
+                kind: "move",
+                word: summary.word,
+                points: summary.points,
+                bonus: isBonus,
+                bingo: summary.bingo,
+                bonusWords: summary.bonusWords,
+              }
             : { kind: summary.skipReason === "swap" ? "swap" : "pass" },
       };
       render = renderChallengeCard(card);
@@ -1244,7 +1262,7 @@ export function GameView({
     zapExchange,
   ]);
 
-  /** Upload the result card the player saw; throws so the modal can say so. */
+  /** Upload the result card the player saw; throws if it can't be. */
   const uploadResultImage = useCallback(async (): Promise<MediaAttachment> => {
     if (!resultImage) throw new Error("no snapshot");
     const cached = uploadedResultImageRef.current;
@@ -1266,9 +1284,10 @@ export function GameView({
       zapComment?: string;
     }) => {
       // Upload the previewed image before anything else, with the editor
-      // still open: if it fails the player sees why and nothing is posted,
-      // rather than a post that differs from the preview.
+      // still open. If it won't go up the post goes out as text only, and the
+      // toast says so: a missing snapshot isn't worth stopping the player.
       let media: MediaAttachment | null = null;
+      let snapshotFailed = false;
       if (options.shareMode !== "none" && options.includeImage && moveImage) {
         const cached = uploadedMoveImageRef.current;
         if (cached && cached.png === moveImage.png) {
@@ -1280,12 +1299,10 @@ export function GameView({
               alt: moveImage.alt,
             });
           } catch (err) {
-            const reason = err instanceof Error ? err.message : String(err);
-            throw new Error(
-              `The snapshot didn't upload (${reason}). Nothing was posted.`,
-            );
+            console.warn("Move snapshot not uploaded:", err);
+            snapshotFailed = true;
           }
-          uploadedMoveImageRef.current = { png: moveImage.png, media };
+          if (media) uploadedMoveImageRef.current = { png: moveImage.png, media };
         }
       }
 
@@ -1362,7 +1379,7 @@ export function GameView({
                 ? "Replied in game thread!"
                 : "Started game thread!"
               : "Shared publicly!";
-          onToast?.(toastLabel, "success");
+          onToast?.(snapshotFailed ? `${toastLabel} ${NO_SNAPSHOT_NOTE}` : toastLabel, "success");
         });
       }
 
@@ -1487,7 +1504,7 @@ export function GameView({
         kind: "skip",
         skipReason: "swap",
       });
-      setShowZapModal(true);
+      openTurnScreen();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Exchange failed";
       onToast?.(message, "error");
@@ -1495,7 +1512,7 @@ export function GameView({
 
     setExchangeMode(false);
     setExchangeSelection([]);
-  }, [exchangeSelection, availableRack, exchange, onToast, gameState]);
+  }, [exchangeSelection, availableRack, exchange, onToast, gameState, openTurnScreen]);
 
   const handleCopyLink = useCallback(async () => {
     try {
@@ -1608,6 +1625,7 @@ export function GameView({
     gamestrEventId?: string,
     media?: MediaAttachment | null,
     target: ResultPostTarget = "thread",
+    snapshotFailed = false,
   ) => {
     if (!sharePreview) return;
     const gamestrUrl = gamestrEventId
@@ -1632,14 +1650,13 @@ export function GameView({
       if (result.thread) {
         setGameThread(result.thread);
       }
-      onToast?.(
+      const toastLabel =
         target === "new"
           ? "Result posted to Nostr!"
           : hadExistingThread || (result.thread && result.thread.postCount > 1)
             ? "Result replied in game thread!"
-            : "Shared to Nostr!",
-        "success",
-      );
+            : "Shared to Nostr!";
+      onToast?.(snapshotFailed ? `${toastLabel} ${NO_SNAPSHOT_NOTE}` : toastLabel, "success");
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       onToast?.(`Sharing failed: ${errorMsg}`, "error");
@@ -1970,7 +1987,7 @@ export function GameView({
           kind: "skip",
           skipReason: "pass",
         });
-        setShowZapModal(true);
+        openTurnScreen();
       }
       if (confirmAction === "abandon") {
         await declareAbandoned();
@@ -1996,6 +2013,7 @@ export function GameView({
     resign,
     pass,
     gameState,
+    openTurnScreen,
   ]);
 
   const handleCloseConfirm = useCallback(() => {
@@ -2385,8 +2403,6 @@ export function GameView({
           word={pendingMoveSummary.word}
           points={pendingMoveSummary.points}
           moveKind={pendingMoveSummary.kind}
-          myScore={pendingMoveSummary.myScore}
-          opponentScore={pendingMoveSummary.opponentScore}
           opponentLabel={opponentLabel}
           opponentPubkey={opponentPubkey || undefined}
           myPubkey={myPubkey}
@@ -2401,7 +2417,6 @@ export function GameView({
           moveImage={moveImage}
           moveImageStatus={moveImageStatus}
           gameThread={gameThread}
-          loadingThread={loadingGameThread}
           onConfirm={handleConfirmPlay}
           onClose={() => {
             setShowZapModal(false);

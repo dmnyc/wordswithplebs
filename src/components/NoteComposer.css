@@ -1,0 +1,191 @@
+.nc-author {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.nc-author-avatar {
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.nc-author-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+}
+
+.nc-author-label,
+.nc-author-npub {
+    color: var(--text-muted, #9a9a9a);
+    font-size: 12px;
+}
+
+.nc-author-name {
+    overflow: hidden;
+    color: var(--text, #f5f5f5);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Room to write: taller than a reply. */
+.nc-author + .thread-composer-box .tc-editor {
+    min-height: 140px;
+    max-height: 45vh;
+}
+
+/* Expanded, it takes the window's height too, and the writing area gets it. */
+@media (min-width: 761px) {
+    .wwz-modal--wide.nc-writing {
+        height: calc(100vh - 48px);
+        height: calc(100dvh - 48px);
+    }
+
+    .wwz-modal--wide.nc-writing .wwz-modal-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+    }
+
+    .wwz-modal--wide.nc-writing .nc-author {
+        flex-shrink: 0;
+    }
+
+    .wwz-modal--wide.nc-writing .thread-composer-box {
+        flex: 1 0 auto;
+    }
+
+    .wwz-modal--wide.nc-writing .tc-editor,
+    .wwz-modal--wide.nc-writing .tc-preview {
+        flex: 1 0 140px;
+        max-height: none;
+        overflow-y: auto;
+    }
+}
+
+.nc-empty {
+    margin: 0;
+    color: var(--text-muted, #9a9a9a);
+    font-size: 14px;
+}
+
+.nc-mention {
+    color: #ffcc00;
+    font-weight: 600;
+}
+
+.nc-preview-image {
+    display: block;
+    max-width: 100%;
+    max-height: 320px;
+    margin-top: 8px;
+    border-radius: 10px;
+}
+
+.nc-options {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    background: #141414;
+}
+
+.nc-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+}
+
+.nc-option > span {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.35;
+}
+
+.nc-option strong {
+    color: var(--text, #f5f5f5);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.nc-option small {
+    color: var(--text-muted, #9a9a9a);
+    font-size: 12px;
+}
+
+.nc-option select {
+    padding: 6px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: #222;
+    color: var(--text, #f5f5f5);
+    font: inherit;
+    font-size: 14px;
+}
+
+.nc-receipt {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 0 4px;
+    text-align: center;
+}
+
+.nc-receipt h3 {
+    margin: 0;
+    color: var(--text, #f5f5f5);
+    font-size: 18px;
+}
+
+.nc-receipt-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffcc00;
+    font-size: 26px;
+}
+
+.nc-receipt summary {
+    cursor: pointer;
+}
+
+.nc-receipt ul {
+    margin: 8px 0 0;
+    padding: 0;
+    font-size: 13px;
+    list-style: none;
+}
+
+.nc-open {
+    box-sizing: border-box;
+    text-decoration: none;
+}
+
+.nc-receipt-more {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+}
+
+.nc-receipt-more .tc-btn {
+    flex: 1;
+}

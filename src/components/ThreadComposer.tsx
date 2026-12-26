@@ -21,11 +21,15 @@
  *   by the caller's tags.
  *
  * - media: pictures from the photo button, a paste or a drop, each with alt
- *   text. They're cleaned and shrunk when added and upload only at Post.
+ *   text. They're cleaned and shrunk when added, and upload at Post
+ *   unless you upload one early from the list for its link.
  *
  * Off here, as a game reply doesn't need them: videos, quotes,
  * polls, long-form, proof of work, relay drafts, and the account picker.
  * Reply threading tags are built by the caller's `onPost`.
+ *
+ * The note composer (NoteComposer.tsx) uses this too, with a preview,
+ * extra tools, a character count, and no saved draft.
  */
 import {
   type CSSProperties,
@@ -56,6 +60,7 @@ import {
   stageImage,
   subscribeStagedImages,
   withImageLinks,
+  type StagedImage,
 } from "../composer/stagedImages";
 import { ownBlossomServers, uploadStagedImages } from "../nostr/postImages";
 import type { MediaAttachment } from "../nostr/moveCardPost";
@@ -128,6 +133,21 @@ export interface ThreadComposerProps {
    */
   onPost: (text: string, media: MediaAttachment[]) => Promise<{ relays: string[] }>;
   onPosted?: (text: string) => void;
+  /** False keeps nothing once the composer closes. */
+  saveDraft?: boolean;
+  /** What is being written, for messages: "reply", "note". */
+  noun?: string;
+  /** Show the character count while writing. */
+  showCount?: boolean;
+  /** Adds Write and Preview tabs; the preview also shows during the countdown. */
+  renderPreview?: (text: string, images: StagedImage[]) => React.ReactNode;
+  /** Extra buttons after the emoji button, and what they open under the row. */
+  tools?: React.ReactNode;
+  toolPanel?: React.ReactNode;
+  /** Adds a Cancel button beside Post. */
+  onCancel?: () => void;
+  /** Whether there's anything written, and whether it's on its way out. */
+  onStatus?: (status: { dirty: boolean; busy: boolean }) => void;
 }
 
 type Phase =
@@ -179,8 +199,17 @@ export default function ThreadComposer({
   mentionCandidates,
   onPost,
   onPosted,
+  saveDraft = true,
+  noun = "reply",
+  showCount = false,
+  renderPreview,
+  tools,
+  toolPanel,
+  onCancel,
+  onStatus,
 }: ThreadComposerProps) {
-  const [text, setText] = useState(() => readDraft(draftKey));
+  const [text, setText] = useState(() => (saveDraft ? readDraft(draftKey) : ""));
+  const [previewing, setPreviewing] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const editorElRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<MentionEditor | null>(null);
@@ -256,16 +285,16 @@ export default function ThreadComposer({
     // A countdown for the other draft must not send this one.
     if (timerRef.current !== null) window.clearInterval(timerRef.current);
     timerRef.current = null;
-    const draft = readDraft(draftKey);
+    const draft = saveDraft ? readDraft(draftKey) : "";
     setText(draft);
     editorRef.current?.setText(draft);
     setMentionQuery(null);
     setPhase({ kind: "idle" });
-  }, [draftKey]);
+  }, [draftKey, saveDraft]);
 
   useEffect(() => {
-    writeStorage(DRAFT_PREFIX + draftKey, text);
-  }, [draftKey, text]);
+    if (saveDraft) writeStorage(DRAFT_PREFIX + draftKey, text);
+  }, [draftKey, text, saveDraft]);
 
   // Suggestions, in order: people in this thread, then people you follow
   // (both matched on this device, at once), then from two letters on a
@@ -384,7 +413,7 @@ export default function ThreadComposer({
       if (relays.length === 0) {
         setPhase({
           kind: "failed",
-          message: "No relay accepted your reply. It's still here; try again.",
+          message: `No relay accepted your ${noun}. It's still here; try again.`,
         });
         return;
       }
@@ -402,7 +431,7 @@ export default function ThreadComposer({
     } finally {
       sendingRef.current = false;
     }
-  }, [draftKey, onPost, onPosted]);
+  }, [draftKey, noun, onPost, onPosted]);
 
   const startSend = () => {
     const body = replyTextToPublish(text);
@@ -438,6 +467,7 @@ export default function ThreadComposer({
   };
 
   const length = text.length;
+  const characters = text.trim().length;
   const nearLimit = length >= maxLength * 0.8;
   const busy = phase.kind === "countdown" || phase.kind === "sending";
   const canSend =
@@ -446,6 +476,16 @@ export default function ThreadComposer({
     length <= maxLength &&
     !disabled &&
     !busy;
+
+  const dirty = Boolean(text.trim()) || images.length > 0;
+  const onStatusRef = useRef(onStatus);
+  onStatusRef.current = onStatus;
+  useEffect(() => {
+    onStatusRef.current?.({ dirty, busy });
+  }, [dirty, busy]);
+
+  // What goes out is on screen while the countdown runs.
+  const showPreview = Boolean(renderPreview) && (previewing || busy);
 
   const addImages = async (files: File[]) => {
     if (disabled || busy || files.length === 0) return;
@@ -513,9 +553,32 @@ export default function ThreadComposer({
           )}
         </div>
       )}
+      {renderPreview && (
+        <div className="tc-tabs">
+          {[false, true].map((preview) => (
+            <button
+              key={String(preview)}
+              type="button"
+              className={`tc-tab${showPreview === preview ? " active" : ""}`}
+              aria-pressed={showPreview === preview}
+              disabled={busy}
+              onClick={() => {
+                setPreviewing(preview);
+                setMentionQuery(null);
+                setEmojiOpen(false);
+              }}
+            >
+              {preview ? "Preview" : "Write"}
+            </button>
+          ))}
+        </div>
+      )}
+      {showPreview && (
+        <div className="tc-preview">{renderPreview?.(replyTextToPublish(text), images)}</div>
+      )}
       <div
         ref={editorElRef}
-        className="tc-input tc-editor"
+        className={`tc-input tc-editor${showPreview ? " tc-hidden" : ""}`}
         onKeyDown={(e) => {
           if (showMentions && suggestions.length > 0) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -598,6 +661,7 @@ export default function ThreadComposer({
         images={images}
         adding={adding}
         disabled={disabled || busy}
+        onError={setNotice}
       />
       <div className="tc-row">
         <div className="tc-status" role="status" aria-live="polite">
@@ -620,7 +684,16 @@ export default function ThreadComposer({
           {phase.kind === "failed" && <span className="tc-error">{phase.message}</span>}
           {phase.kind === "idle" && notice && <span className="tc-warn">{notice}</span>}
           {phase.kind === "idle" && !notice && (
-            <span className="tc-hint">Public on Nostr · ⌘/Ctrl+Enter to post</span>
+            <span className="tc-hint">
+              {showCount && characters > 0 ? (
+                `${characters.toLocaleString()} character${characters === 1 ? "" : "s"}`
+              ) : (
+                <>
+                  Public on Nostr<span className="tc-hint-keys">&nbsp;·</span>{" "}
+                  <span className="tc-hint-keys">⌘/Ctrl+Enter to post</span>
+                </>
+              )}
+            </span>
           )}
         </div>
         {nearLimit && (
@@ -654,9 +727,11 @@ export default function ThreadComposer({
         <EmojiButton
           open={emojiOpen}
           onToggle={() => setEmojiOpen((o) => !o)}
-          disabled={disabled || busy}
+          disabled={disabled || busy || showPreview}
         />
+        {tools}
       </div>
+      {toolPanel}
       <div className="tc-actions">
         {phase.kind === "countdown" ? (
           <>
@@ -677,14 +752,21 @@ export default function ThreadComposer({
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            className="tc-btn primary"
-            onClick={startSend}
-            disabled={!canSend}
-          >
-            {phase.kind === "sending" ? "Posting…" : "Post"}
-          </button>
+          <>
+            {onCancel && (
+              <button type="button" className="tc-btn secondary" onClick={onCancel} disabled={busy}>
+                Cancel
+              </button>
+            )}
+            <button
+              type="button"
+              className="tc-btn primary"
+              onClick={startSend}
+              disabled={!canSend}
+            >
+              {phase.kind === "sending" ? "Posting…" : "Post"}
+            </button>
+          </>
         )}
       </div>
       {emojiOpen && (

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NDKUser } from "@nostr-dev-kit/ndk";
 import { DummyNostrRelay } from "../helpers/dummyRelay";
 
 const { defaults } = vi.hoisted(() => ({ defaults: [] as string[] }));
@@ -76,6 +77,20 @@ describe("anonymous account", () => {
     const content = JSON.parse(profiles[0].content);
     expect(content).toMatchObject({ name: "Quiet Sonnet", about: ANONYMOUS_ABOUT, wwz_anonymous: true });
     expect(content.lud16).toBeUndefined();
+  });
+
+  it("signs in without waiting on relays for its own profile", async () => {
+    const account = createAnonymousAccount("Calm Stanza");
+    const fetchProfile = vi
+      .spyOn(NDKUser.prototype, "fetchProfile")
+      .mockReturnValue(new Promise(() => {}));
+    try {
+      const user = await connectWithPrivateKey(account.secretKeyHex);
+      expect(user.pubkey).toBe(account.pubkey);
+      expect(fetchProfile).not.toHaveBeenCalled();
+    } finally {
+      fetchProfile.mockRestore();
+    }
   });
 
   it("can't write replies or quotes", async () => {

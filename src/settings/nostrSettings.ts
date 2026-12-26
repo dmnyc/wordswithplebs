@@ -25,6 +25,8 @@ export interface UserSettings {
   zapAnimation: boolean;
   /** Attach an image of the move (word, score, board) to move posts. */
   moveCards: boolean;
+  /** Whether the Share & Zap screen opens after each move. */
+  turnScreen: boolean;
   /** Where posts open: an id from NOSTR_CLIENTS. */
   nostrClient: string;
   dismissedGames: string[];
@@ -40,6 +42,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   publishToLeaderboard: false,
   zapAnimation: true,
   moveCards: true,
+  turnScreen: true,
   nostrClient: "jumble",
   dismissedGames: [],
 };
@@ -327,6 +330,7 @@ function getLocalSettings(): UserSettings {
       zapAnimation:
         localStorage.getItem("wordswithzaps_zap_animation") !== "false",
       moveCards: localStorage.getItem("wordswithzaps_move_cards") !== "false",
+      turnScreen: localStorage.getItem("wordswithzaps_turn_screen") !== "false",
       nostrClient: localStorage.getItem("wordswithzaps_nostr_client") || "jumble",
       dismissedGames: (() => {
         try {
@@ -382,6 +386,7 @@ function updateLocalStorage(settings: UserSettings): void {
       String(settings.zapAnimation ?? true),
     );
     localStorage.setItem("wordswithzaps_move_cards", String(settings.moveCards ?? true));
+    localStorage.setItem("wordswithzaps_turn_screen", String(settings.turnScreen ?? true));
     localStorage.setItem("wordswithzaps_nostr_client", settings.nostrClient || "jumble");
     localStorage.setItem(
       "wwz_dismissed_games",

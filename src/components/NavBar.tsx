@@ -12,7 +12,9 @@ import {
   getDevToolsVisible,
   setDevToolsVisible,
   getMoveCardsEnabled,
+  getTurnScreenEnabled,
   setMoveCardsEnabled,
+  setTurnScreenEnabled,
   subscribeAppSettings,
 } from "../settings/appSettings";
 import NotificationBell from "./NotificationBell";
@@ -30,6 +32,7 @@ import {
   TbLink,
   TbLogout,
   TbPhoto,
+  TbShare,
   TbShieldLock,
   TbSparkles,
   TbUserCheck,
@@ -50,6 +53,8 @@ interface NavBarProps {
   walletUsdbBalance?: string | null;
   walletStableBalanceActive?: boolean;
   walletLoading?: boolean;
+  /** The wallet couldn't be reached, so its balance is unknown. */
+  walletUnreachable?: boolean;
   walletType?: WalletProviderType;
   onOpenWalletSettings?: () => void;
   onOpenProfileSettings?: () => void;
@@ -95,6 +100,7 @@ export function NavBar({
   walletUsdbBalance,
   walletStableBalanceActive,
   walletLoading,
+  walletUnreachable,
   walletType,
   onOpenWalletSettings,
   onOpenProfileSettings,
@@ -141,6 +147,7 @@ export function NavBar({
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
   const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
   const [moveCardsOn, setMoveCardsOn] = useState(getMoveCardsEnabled);
+  const [turnScreenOn, setTurnScreenOn] = useState(getTurnScreenEnabled);
   const [nostrClient, setNostrClient] = useState(getDefaultNostrClient);
 
   // Settings can change from another device (synced via relays); re-read
@@ -175,6 +182,7 @@ export function NavBar({
   useEffect(() => {
     return subscribeAppSettings(() => {
       setHideBalance(getBalanceHidden());
+      setTurnScreenOn(getTurnScreenEnabled());
     });
   }, []);
 
@@ -226,9 +234,11 @@ export function NavBar({
     ? `$${walletUsdbBalance}`
     : balanceKnown
       ? walletBalance.toLocaleString()
-      : hasWallet || walletLoading
-        ? "..."
-        : "Set up";
+      : hasWallet && walletUnreachable
+        ? "Offline"
+        : hasWallet || walletLoading
+          ? "..."
+          : "Set up";
 
   return (
     <nav className={`main-nav${collapsed ? " collapsed" : ""}`}>
@@ -440,6 +450,22 @@ export function NavBar({
                   onChange={(e) => {
                     setZapAnimationOn(e.target.checked);
                     setZapAnimationEnabled(e.target.checked);
+                  }}
+                />
+              </label>
+              <label
+                className="menu-item icon-row menu-switch"
+                title="Offer to share your move and zap your opponent after each turn"
+              >
+                <TbShare className="menu-icon" aria-hidden="true" />
+                Share &amp; zap prompt
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={turnScreenOn}
+                  onChange={(e) => {
+                    setTurnScreenOn(e.target.checked);
+                    setTurnScreenEnabled(e.target.checked);
                   }}
                 />
               </label>

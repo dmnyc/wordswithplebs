@@ -15,6 +15,7 @@ import { sha256 } from "@noble/hashes/sha2";
 import { hexToBytes } from "@noble/hashes/utils";
 import { getEncryptionProvider } from "../../nostr/encryption";
 import { getCurrentUser } from "../../nostr/client";
+import { SignerReadError } from "../../nostr/signerCheck";
 
 const LOCAL_STORAGE_KEY_PREFIX = "spark_wallet_";
 
@@ -78,7 +79,14 @@ export async function saveMnemonic(
 
   const provider = getEncryptionProvider();
   const ciphertext = await provider.encrypt(user.pubkey, mnemonic);
+  saveMnemonicCiphertext(pubkey, ciphertext);
+}
 
+/**
+ * Saves a mnemonic that is already encrypted to the user with NIP-44, such as
+ * an online backup, without asking the signer to encrypt it again.
+ */
+export function saveMnemonicCiphertext(pubkey: string, ciphertext: string): void {
   const data: EncryptedMnemonicV2 = { version: 2, ciphertext };
   localStorage.setItem(
     `${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`,
@@ -90,6 +98,7 @@ export async function saveMnemonic(
  * Loads and decrypts a mnemonic from localStorage.
  * Handles both V2 (NIP-44) and V1 (legacy AES-GCM) formats.
  * V1 mnemonics are silently migrated to V2 on load.
+ * Throws SignerReadError when the signer didn't decrypt it.
  */
 export async function loadMnemonic(pubkey: string): Promise<string | null> {
   const raw = localStorage.getItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`);
@@ -97,18 +106,19 @@ export async function loadMnemonic(pubkey: string): Promise<string | null> {
 
   // V2: NIP-44 encrypted
   if (isV2(raw)) {
-    try {
-      const data: EncryptedMnemonicV2 = JSON.parse(raw);
-      const user = getCurrentUser();
-      if (!user?.pubkey) {
-        console.error("[Spark Storage] Not logged in, cannot decrypt V2 mnemonic");
-        return null;
-      }
-      const provider = getEncryptionProvider();
-      return await provider.decrypt(user.pubkey, data.ciphertext);
-    } catch (error) {
-      console.error("[Spark Storage] Failed to decrypt V2 mnemonic:", error);
+    const data: EncryptedMnemonicV2 = JSON.parse(raw);
+    const user = getCurrentUser();
+    if (!user?.pubkey) {
+      console.error("[Spark Storage] Not logged in, cannot decrypt V2 mnemonic");
       return null;
+    }
+    try {
+      return await getEncryptionProvider().decrypt(user.pubkey, data.ciphertext);
+    } catch (cause) {
+      throw new SignerReadError(
+        "Your signer didn't unlock the saved Spark wallet. Try again and approve the request.",
+        { cause },
+      );
     }
   }
 
@@ -134,6 +144,15 @@ export async function loadMnemonic(pubkey: string): Promise<string | null> {
  */
 export function hasMnemonic(pubkey: string): boolean {
   return localStorage.getItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`) !== null;
+}
+
+/** The saved entry as stored (still encrypted), to put back if a change fails. */
+export function getStoredMnemonic(pubkey: string): string | null {
+  return localStorage.getItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`);
+}
+
+export function setStoredMnemonic(pubkey: string, stored: string): void {
+  localStorage.setItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`, stored);
 }
 
 /**

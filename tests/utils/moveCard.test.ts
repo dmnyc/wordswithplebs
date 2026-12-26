@@ -3,6 +3,7 @@ import {
   bonusCells,
   bonusKind,
   bonusRunsOnBoard,
+  challengeCardAlt,
   moveCardAlt,
   wordTiles,
   type MoveCardData,
@@ -52,6 +53,21 @@ describe("move card", () => {
   it("says what happened in the alt text", () => {
     expect(moveCardAlt({ ...base, points: 1 })).toBe(
       "Daniel played KITE for 1 point in Words With Zaps. Score: Daniel 1, Tico 0.",
+    );
+  });
+
+  it("names achievements in the alt text", () => {
+    expect(moveCardAlt({ ...base, bingo: true })).toContain(
+      "played KITE for 12 points with a Zapathon bonus of 42 in Words With Zaps.",
+    );
+    expect(moveCardAlt({ ...base, bingo: true, zapBonus: 21, bonusWords: ["sats"] })).toContain(
+      "with a Zapathon bonus of 42, a zap square bonus of 21 and the bonus word SATS in Words With Zaps.",
+    );
+    const opening = { kind: "move" as const, word: "kite", points: 60 };
+    const players = { challenger: { name: "Daniel" }, opponent: { name: "Tico" } };
+    expect(challengeCardAlt({ ...players, opening })).toMatch(/opened with KITE for 60 points\.$/);
+    expect(challengeCardAlt({ ...players, opening: { ...opening, bingo: true } })).toMatch(
+      /opened with KITE for 60 points with a Zapathon bonus of 42\.$/,
     );
   });
 

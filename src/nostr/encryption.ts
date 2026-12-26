@@ -2,6 +2,7 @@ import { nip04, nip44 } from "nostr-tools";
 import { hexToBytes } from "@noble/hashes/utils";
 import { NDKNip07Signer, NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
 import { getCurrentUser, getNDK } from "./client";
+import { waitForSignerCheck } from "./signerCheck";
 
 /**
  * NIP-44 / NIP-04 encryption service
@@ -80,8 +81,10 @@ function timed(provider: EncryptionProvider): EncryptionProvider {
   return {
     encrypt: (pubkey, plaintext) =>
       withSignerTimeout(provider.encrypt(pubkey, plaintext), "encrypt"),
-    decrypt: (pubkey, ciphertext) =>
-      withSignerTimeout(provider.decrypt(pubkey, ciphertext), "decrypt"),
+    decrypt: async (pubkey, ciphertext) => {
+      await waitForSignerCheck();
+      return withSignerTimeout(provider.decrypt(pubkey, ciphertext), "decrypt");
+    },
   };
 }
 
@@ -269,6 +272,7 @@ export async function decryptDirectMessage(
   if (signer instanceof NDKNip07Signer) {
     const extNip04 = getWindowNip04();
     if (extNip04?.decrypt) {
+      await waitForSignerCheck();
       return extNip04.decrypt(senderPubkey, ciphertext);
     }
     throw new Error(
@@ -286,6 +290,7 @@ export async function decryptDirectMessage(
 
   const extNip04 = getWindowNip04();
   if (extNip04?.decrypt) {
+    await waitForSignerCheck();
     return extNip04.decrypt(senderPubkey, ciphertext);
   }
 

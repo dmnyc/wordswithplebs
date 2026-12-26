@@ -1,4 +1,5 @@
 import { hashtagTags } from "./threadReply";
+import { beginSignerCheck, endSignerCheck } from "./signerCheck";
 import NDK, {
   NDKEvent,
   NDKFilter,
@@ -13,6 +14,7 @@ import NDK, {
   type NostrEvent,
 } from "@nostr-dev-kit/ndk";
 import { isAllowedRelayUrl } from "../utils/secureUrl";
+import { isAnonymousPubkey } from "../stores/anonymousStore";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { nip19, SimplePool } from "nostr-tools";
 import {
@@ -363,7 +365,12 @@ export async function ensureNDK(): Promise<NDK> {
 /**
  * Connect to NIP-07 browser extension (Sidecar, Alby, etc.)
  */
-export async function connectWithNip07(): Promise<NDKUser> {
+export async function connectWithNip07(
+  options: {
+    /** The remembered account already on screen; reads wait for the signer to confirm it. */
+    restoring?: string;
+  } = {},
+): Promise<NDKUser> {
   const ndk = getNDK();
 
   if (typeof window === "undefined" || !window.nostr) {
@@ -378,8 +385,20 @@ export async function connectWithNip07(): Promise<NDKUser> {
   ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
 
   // Add timeout to signer.user() which calls out to NIP-07 extension
+  const asked = signer.user();
+  if (options.restoring) {
+    const check = beginSignerCheck(options.restoring);
+    asked.then(
+      (answered) => check.answer(answered.pubkey),
+      () => check.fail(),
+    );
+    // An answer after this still counts, for someone slow to approve the card.
+    setTimeout(() => check.fail(), NIP07_SIGNER_TIMEOUT);
+  } else {
+    endSignerCheck();
+  }
   const user = await withTimeout(
-    signer.user(),
+    asked,
     NIP07_SIGNER_TIMEOUT,
     "NIP-07 signer connection",
   );
@@ -444,6 +463,10 @@ export async function connectWithPrivateKey(
   loadUserRelays(user.pubkey).catch((err) =>
     console.warn("Failed to load user relays:", err),
   );
+
+  // An anonymous player's profile was made on this device. Waiting for relays
+  // to return it left the lobby up with no user, asking for a wallet.
+  if (isAnonymousPubkey(user.pubkey)) return user;
 
   // Fetch profile with timeout (non-critical, can fail gracefully)
   try {
@@ -1386,6 +1409,7 @@ export function getConnectedRelayUrls(): string[] {
  * Disconnect from relays
  */
 export function disconnect(): void {
+  endSignerCheck();
   if (ndkInstance) {
     // NDK doesn't have a direct disconnect, but we can clear our references
     currentUser = null;

@@ -11,7 +11,7 @@ import {
   type MoveCardData,
 } from "../utils/moveCard";
 import { encode as encodeBlurhash } from "blurhash";
-import { uploadToBlossom } from "./blossom";
+import { DEFAULT_BLOSSOM_SERVER, uploadToBlossom } from "./blossom";
 
 export interface MediaAttachment {
   url: string;
@@ -24,7 +24,7 @@ export interface MediaAttachment {
   blurhash?: string;
 }
 
-const UPLOAD_TIMEOUT_MS = 45000;
+const UPLOAD_TIMEOUT_MS = 30000;
 
 /**
  * Upload the move image the player already saw in the preview. Throws if the
@@ -41,7 +41,8 @@ export function uploadMoveCard(
 
 /**
  * Upload any snapshot (move, challenge or result card, all 1200×630) the
- * player already saw. Throws on failure or timeout, like uploadMoveCard.
+ * player already saw. A failed upload is tried once more with the same
+ * signature. Throws if that fails too or it times out, like uploadMoveCard.
  */
 export async function uploadSnapshot(
   png: Blob,
@@ -53,6 +54,7 @@ export async function uploadSnapshot(
   try {
     const [blob, blurhash] = await Promise.all([
       uploadToBlossom(png, {
+        servers: [DEFAULT_BLOSSOM_SERVER, DEFAULT_BLOSSOM_SERVER],
         description: info.description,
         signal: controller.signal,
       }),

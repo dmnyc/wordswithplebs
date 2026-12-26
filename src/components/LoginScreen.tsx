@@ -494,11 +494,6 @@ export function LoginScreen({
       >
         Create an account
       </button>
-      <p className="login-create-caption">
-        New to Nostr? Start here.
-        <br />
-        No email or phone number needed.
-      </p>
       {anonymousError && view === "main" && (
         <div className="login-error">{anonymousError}</div>
       )}
@@ -541,10 +536,7 @@ export function LoginScreen({
           {isConnecting ? (
             signerEnv.nip07ConnectingText
           ) : (
-            <>
-              {signerEnv.nip07Subtitle}{" "}
-              <span className="login-nowrap login-nip">(NIP-07)</span>
-            </>
+            signerEnv.nip07Subtitle
           )}
         </div>
       </div>
@@ -563,8 +555,7 @@ export function LoginScreen({
       <div className="login-option-content">
         <div className="login-option-title">Signer app</div>
         <div className="login-option-desc">
-          Amber, Primal, or another remote signer{" "}
-          <span className="login-nowrap login-nip">(NIP-46)</span>
+          Amber, Primal, and others
         </div>
       </div>
     </button>

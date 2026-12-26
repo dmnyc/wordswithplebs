@@ -3,7 +3,8 @@
  *
  * Stores the user's NWC connection URI in localStorage per Nostr pubkey,
  * encrypted with NIP-44 encrypt-to-self whenever the active signer supports
- * NIP-44 (V2), with a V1 fallback if a signer lacks NIP-44.
+ * NIP-44 (V2), with a V1 fallback only for a signer that lacks NIP-44. If the
+ * signer has it but declines, nothing is stored.
  */
 
 import {
@@ -11,6 +12,7 @@ import {
   hasNip44Support,
 } from "../../nostr/encryption";
 import { getCurrentUser } from "../../nostr/client";
+import { SignerReadError } from "../../nostr/signerCheck";
 
 const LOCAL_STORAGE_KEY_PREFIX = "wwz_nwc_wallet_";
 
@@ -30,8 +32,12 @@ function getStorageKey(pubkey: string): string {
 
 /**
  * Save a user's NWC connection URI to localStorage (encrypted with NIP-44 when available).
+ *
+ * Returns false, leaving storage as it was, if the signer declined to encrypt
+ * it: the string can spend from the wallet, so it is never kept unencrypted
+ * against the person's wishes.
  */
-export async function saveNwcUri(pubkey: string, uri: string): Promise<void> {
+export async function saveNwcUri(pubkey: string, uri: string): Promise<boolean> {
   const cleaned = uri.trim();
   if (!cleaned) {
     throw new Error("Cannot save empty NWC connection string");
@@ -44,23 +50,31 @@ export async function saveNwcUri(pubkey: string, uri: string): Promise<void> {
     try {
       const provider = getEncryptionProvider();
       const ciphertext = await provider.encrypt(targetPubkey, cleaned);
-      const payload: StoredNwcV2 = { version: 2, ciphertext };
-      localStorage.setItem(getStorageKey(pubkey), JSON.stringify(payload));
-      return;
+      saveNwcCiphertext(pubkey, ciphertext);
+      return true;
     } catch (error) {
-      console.warn(
-        "[NWC Storage] NIP-44 encryption failed, falling back to local storage:",
-        error,
-      );
+      console.warn("[NWC Storage] Not saved, the signer didn't encrypt it:", error);
+      return false;
     }
   }
 
   const fallback: StoredNwcV1 = { version: 1, uri: cleaned };
   localStorage.setItem(getStorageKey(pubkey), JSON.stringify(fallback));
+  return true;
 }
 
 /**
- * Load and decrypt a user's NWC connection URI from localStorage.
+ * Save a connection string that is already encrypted to the user with NIP-44,
+ * such as Words With Zaps' own backup, without asking the signer to do it again.
+ */
+export function saveNwcCiphertext(pubkey: string, ciphertext: string): void {
+  const payload: StoredNwcV2 = { version: 2, ciphertext };
+  localStorage.setItem(getStorageKey(pubkey), JSON.stringify(payload));
+}
+
+/**
+ * Load and decrypt a user's NWC connection URI from localStorage. Null when
+ * there is none; throws SignerReadError when the signer didn't decrypt it.
  */
 export async function loadNwcUri(pubkey: string): Promise<string | null> {
   const raw = localStorage.getItem(getStorageKey(pubkey));
@@ -80,8 +94,14 @@ export async function loadNwcUri(pubkey: string): Promise<string | null> {
         console.error("[NWC Storage] Not logged in, cannot decrypt NWC URI");
         return null;
       }
-      const provider = getEncryptionProvider();
-      return await provider.decrypt(targetPubkey, parsed.ciphertext);
+      try {
+        return await getEncryptionProvider().decrypt(targetPubkey, parsed.ciphertext);
+      } catch (cause) {
+        throw new SignerReadError(
+          "Your signer didn't unlock the saved NWC wallet. Try again and approve the request.",
+          { cause },
+        );
+      }
     }
 
     if (parsed.version === 1 && typeof parsed.uri === "string") {
@@ -96,6 +116,7 @@ export async function loadNwcUri(pubkey: string): Promise<string | null> {
       return parsed.uri;
     }
   } catch (error) {
+    if (error instanceof SignerReadError) throw error;
     console.error("[NWC Storage] Failed to load NWC URI:", error);
   }
 
@@ -144,6 +165,7 @@ export function clearAllNwcWallets(): void {
 
 export default {
   saveNwcUri,
+  saveNwcCiphertext,
   loadNwcUri,
   hasNwcUri,
   deleteNwcUri,
