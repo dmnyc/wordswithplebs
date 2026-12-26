@@ -235,8 +235,19 @@ async function shrink(blob: Blob, bitmap: ImageBitmap): Promise<Blob | null> {
 
 export interface PreparedImage {
   blob: Blob;
+  /** The chosen file's name, ending as the prepared picture does. */
+  name: string;
   width: number;
   height: number;
+}
+
+/** A file's name for the picture made from it: a PNG saved as a JPEG ends in .jpg. */
+export function imageFileName(name: string, mime: string): string {
+  const ext = extensionFor(mime);
+  const [, stem, was] = /^(.*?)(?:\.([a-z0-9]{2,5}))?$/is.exec(name.trim()) ?? [];
+  if (!stem) return `image.${ext}`;
+  const same = was && (was.toLowerCase() === ext || (ext === "jpg" && /^jpe?g$/i.test(was)));
+  return same ? name.trim() : `${stem}.${ext}`;
 }
 
 /** Check, clean and shrink a chosen picture. Throws a message for the player. */
@@ -269,5 +280,6 @@ export async function prepareImage(file: Blob): Promise<PreparedImage> {
     bitmap.close();
   }
   if (blob.size > MAX_IMAGE_BYTES) throw new Error("That image is too large (20 MB at most).");
-  return { blob, width, height };
+  const name = imageFileName(file instanceof File ? file.name : "", blob.type);
+  return { blob, name, width, height };
 }

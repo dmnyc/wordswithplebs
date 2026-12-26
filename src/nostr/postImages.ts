@@ -1,5 +1,5 @@
 /**
- * Uploading the pictures in a reply, at Post: to your own Blossom servers
+ * Uploading the pictures in a reply, at Post or one at a time before it: to your own Blossom servers
  * (the kind 10063 list, BUD-03) in order, then blossom.band.
  */
 import { extensionFor } from "../composer/imagePrep";
@@ -7,6 +7,7 @@ import {
   cleanAlt,
   getStagedImages,
   updateStagedImage,
+  type StagedImage,
 } from "../composer/stagedImages";
 import { canvasReadbackWorks } from "../utils/canvasReadback";
 import { mediaKind } from "../utils/noteContent";
@@ -68,26 +69,34 @@ export function withImageExtension(url: string, mime: string): string {
   return u.toString();
 }
 
-/**
- * Upload a draft's pictures and describe them for the note, in order. Throws
- * if one can't be uploaded, so a post never goes out missing a picture; the
- * ones already up are remembered for the next try.
- */
-export async function uploadStagedImages(draftKey: string): Promise<MediaAttachment[]> {
-  const images = getStagedImages(draftKey);
-  if (images.length === 0) return [];
+async function uploadServers(): Promise<string[]> {
   const own = await ownBlossomServers();
-  const servers = [...own.filter((s) => s !== DEFAULT_BLOSSOM_SERVER), DEFAULT_BLOSSOM_SERVER];
-  const out: MediaAttachment[] = [];
-  for (const image of images) {
-    let uploaded = image.uploaded;
-    if (!uploaded) {
+  return [...own.filter((s) => s !== DEFAULT_BLOSSOM_SERVER), DEFAULT_BLOSSOM_SERVER];
+}
+
+type Uploaded = NonNullable<StagedImage["uploaded"]>;
+const inFlight = new Map<string, Promise<Uploaded>>();
+
+/** Upload one picture, once: Post waits for an upload already under way. */
+function uploadOne(
+  draftKey: string,
+  image: StagedImage,
+  getServers: () => Promise<string[]>,
+): Promise<Uploaded> {
+  const done = getStagedImages(draftKey).find((i) => i.id === image.id)?.uploaded;
+  if (done) return Promise.resolve(done);
+  const running = inFlight.get(image.id);
+  if (running) return running;
+  const run = async () => {
+    updateStagedImage(draftKey, image.id, { uploading: true });
+    try {
       const mime = image.blob.type;
+      const servers = await getServers();
       const [blob, blurhash] = await Promise.all([
         uploadToBlossom(image.blob, { servers, description: "Words With Zaps image" }),
         canvasReadbackWorks() ? imageBlurhash(image.blob) : undefined,
       ]);
-      uploaded = {
+      const uploaded: Uploaded = {
         url: withImageExtension(blob.url, mime),
         sha256: blob.sha256,
         size: blob.size || image.blob.size,
@@ -95,8 +104,38 @@ export async function uploadStagedImages(draftKey: string): Promise<MediaAttachm
         dim: `${image.width}x${image.height}`,
         blurhash,
       };
-      updateStagedImage(draftKey, image.id, { uploaded });
+      updateStagedImage(draftKey, image.id, { uploaded, uploading: false });
+      return uploaded;
+    } catch (err) {
+      updateStagedImage(draftKey, image.id, { uploading: false });
+      throw err;
+    } finally {
+      inFlight.delete(image.id);
     }
+  };
+  const upload = run();
+  inFlight.set(image.id, upload);
+  return upload;
+}
+
+/** Upload one picture before posting, so its link can be copied. Throws if it can't be. */
+export async function uploadStagedImage(draftKey: string, id: string): Promise<void> {
+  const image = getStagedImages(draftKey).find((i) => i.id === id);
+  if (image) await uploadOne(draftKey, image, uploadServers);
+}
+
+/**
+ * Upload a draft's pictures and describe them for the note, in order. Throws
+ * if one can't be uploaded, so a post never goes out missing a picture; the
+ * ones already up are remembered for the next try.
+ */
+export async function uploadStagedImages(draftKey: string): Promise<MediaAttachment[]> {
+  const images = getStagedImages(draftKey);
+  let servers: Promise<string[]> | undefined;
+  const getServers = () => (servers ??= uploadServers());
+  const out: MediaAttachment[] = [];
+  for (const image of images) {
+    const uploaded = await uploadOne(draftKey, image, getServers);
     out.push({ ...uploaded, alt: cleanAlt(image.alt) });
   }
   return out;

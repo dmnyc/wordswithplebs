@@ -1,0 +1,36 @@
+.compose-fab {
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right));
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    /* Under the menu bar, its menus and every dialog. */
+    z-index: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    color: #0b0b0b;
+    font-size: 26px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+
+.compose-fab:hover {
+    transform: translateY(-2px);
+}
+
+.compose-fab:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .compose-fab {
+        transition: none;
+    }
+}

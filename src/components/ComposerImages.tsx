@@ -1,12 +1,16 @@
-/** The pictures in a reply being written: thumbnails, each with its alt text. */
-import { useEffect, useRef, useState } from "react";
-import { TbTrash, TbX } from "react-icons/tb";
+/**
+ * The pictures in a reply being written: thumbnails, each with its alt text,
+ * over a folded list of file names where one can be uploaded early for its link.
+ */
+import { useEffect, useId, useRef, useState } from "react";
+import { TbCheck, TbChevronDown, TbCopy, TbTrash, TbUpload, TbX } from "react-icons/tb";
 import {
   ALT_MAX,
   removeStagedImages,
   updateStagedImage,
   type StagedImage,
 } from "../composer/stagedImages";
+import { uploadStagedImage } from "../nostr/postImages";
 import "./ComposerImages.css";
 
 const RING_R = 8;
@@ -86,26 +90,99 @@ function AltEditor({
   );
 }
 
+/**
+ * One attachment in the list: its file name and a button that uploads it now,
+ * then its link and a button that copies it.
+ */
+function AttachmentRow({
+  draftKey,
+  image,
+  disabled,
+  onError,
+}: {
+  draftKey: string;
+  image: StagedImage;
+  disabled: boolean;
+  onError: (message: string | null) => void;
+}) {
+  const [checked, setChecked] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const check = () => {
+    setChecked(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setChecked(false), 1400);
+  };
+
+  const url = image.uploaded?.url;
+  const uploading = Boolean(image.uploading);
+  const act = async () => {
+    if (url) {
+      try {
+        await navigator.clipboard.writeText(url);
+        check();
+      } catch {
+        onError("Couldn't copy the link. Select it and copy it instead.");
+      }
+      return;
+    }
+    if (uploading || disabled) return;
+    onError(null);
+    try {
+      await uploadStagedImage(draftKey, image.id);
+      check();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "That image couldn't be uploaded.");
+    }
+  };
+
+  const label = url ? "Copy link" : uploading ? "Uploading" : "Upload image now";
+  return (
+    <li className={`ci-row${uploading ? " uploading" : ""}`}>
+      <span className={`ci-row-name${url ? " link" : ""}`} dir="auto" title={url ?? image.name}>
+        {url ?? (uploading ? "Uploading…" : image.name)}
+      </span>
+      {/* One button throughout, so the keyboard stays on it when the upload lands. */}
+      <button
+        type="button"
+        className={`ci-row-btn${checked ? " did" : ""}`}
+        aria-disabled={!url && (uploading || disabled)}
+        aria-busy={uploading}
+        aria-label={`${label}: ${image.name}`}
+        title={label}
+        onClick={() => void act()}
+      >
+        {checked ? <TbCheck aria-hidden /> : url ? <TbCopy aria-hidden /> : <TbUpload aria-hidden />}
+      </button>
+    </li>
+  );
+}
+
 export default function ComposerImages({
   draftKey,
   images,
   adding,
   disabled,
+  onError,
 }: {
   draftKey: string;
   images: StagedImage[];
   /** How many pictures are still being prepared. */
   adding: number;
   disabled: boolean;
+  /** Says what went wrong with an upload or a copy; null clears it. */
+  onError: (message: string | null) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const listId = useId();
   const open = disabled ? undefined : images.find((i) => i.id === editing);
   if (images.length === 0 && adding === 0) return null;
   return (
     <>
       <ul className="ci-strip" aria-label="Images in this post">
         {images.map((image, i) => (
-          <li key={image.id} className="ci-thumb">
+          <li key={image.id} className={`ci-thumb${image.uploading ? " uploading" : ""}`}>
             <img src={image.preview} alt={image.alt || `Image ${i + 1}`} />
             <button
               type="button"
@@ -145,6 +222,37 @@ export default function ComposerImages({
           onChange={(alt) => updateStagedImage(draftKey, open.id, { alt })}
           onClose={() => setEditing(null)}
         />
+      )}
+      {images.length > 0 && (
+        <div className="ci-files">
+          <button
+            type="button"
+            className="ci-files-toggle"
+            aria-expanded={listOpen}
+            aria-controls={listId}
+            onClick={() => setListOpen((o) => !o)}
+          >
+            <TbChevronDown aria-hidden />
+            {!listOpen && images.some((i) => i.uploading) ? (
+              <span className="uploading">Uploading…</span>
+            ) : (
+              <span>
+                {images.length} attachment{images.length === 1 ? "" : "s"}
+              </span>
+            )}
+          </button>
+          <ul id={listId} className="ci-list" aria-label="Attachments" hidden={!listOpen}>
+            {images.map((image) => (
+              <AttachmentRow
+                key={image.id}
+                draftKey={draftKey}
+                image={image}
+                disabled={disabled}
+                onError={onError}
+              />
+            ))}
+          </ul>
+        </div>
       )}
     </>
   );

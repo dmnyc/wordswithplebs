@@ -181,6 +181,142 @@
     color: #ffcc00;
 }
 
+/* A picture going up: moving stripes over it. */
+.ci-thumb.uploading::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+        repeating-linear-gradient(-45deg, rgba(255, 204, 0, 0.45) 0 8px, transparent 8px 16px),
+        rgba(0, 0, 0, 0.35);
+    background-size: 22.63px 22.63px, auto;
+    animation: ci-stripes 0.9s linear infinite;
+}
+
+@keyframes ci-stripes {
+    to {
+        background-position: 22.63px 0, 0 0;
+    }
+}
+
+/* The attachments by name, folded to one line until opened. */
+.ci-files-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-muted, #9a9a9a);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.ci-files-toggle:hover {
+    color: var(--text, #f5f5f5);
+}
+
+.ci-files-toggle svg {
+    width: 14px;
+    height: 14px;
+    transform: rotate(-90deg);
+    transition: transform 0.15s;
+}
+
+.ci-files-toggle[aria-expanded="true"] svg {
+    transform: none;
+}
+
+.ci-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ci-list[hidden] {
+    display: none;
+}
+
+.ci-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ci-row-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted, #9a9a9a);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ci-row-name.link {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    user-select: all;
+}
+
+.ci-row.uploading .ci-row-name,
+.ci-files-toggle .uploading {
+    color: #ffcc00;
+}
+
+.ci-row-btn {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--text-muted, #9a9a9a);
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.ci-row-btn:hover:not([aria-disabled="true"]) {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text, #f5f5f5);
+}
+
+.ci-row-btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.ci-row-btn[aria-busy="true"] {
+    opacity: 1;
+    color: #ffcc00;
+    animation: ci-pulse 1s ease-in-out infinite alternate;
+}
+
+.ci-row-btn.did {
+    color: #ffcc00;
+}
+
+@keyframes ci-pulse {
+    to {
+        opacity: 0.35;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ci-thumb.uploading::after,
+    .ci-row-btn[aria-busy="true"] {
+        animation: none;
+    }
+}
+
 /* Dragging a picture over the composer. */
 .thread-composer-box.dropping .tc-input {
     border-color: #ffcc00;
