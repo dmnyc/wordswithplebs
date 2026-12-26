@@ -51,7 +51,7 @@
 .login-subtitle {
     font-size: 16px;
     color: #9a9a9a;
-    margin-bottom: 32px;
+    margin-bottom: 24px;
 }
 
 .login-error {
@@ -520,7 +520,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    margin: 16px 0;
+    margin: 8px 0;
     color: #5a5a5a;
     font-size: 13px;
 }
@@ -899,15 +899,6 @@
 .login-create-cta {
     width: 100%;
     font-size: 16px;
-}
-
-.login-create-caption {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: #b8b8b8;
-    text-align: center;
-    text-wrap: balance;
 }
 
 .login-nip {
@@ -1326,7 +1317,7 @@
 /* Mobile Responsive */
 @media (max-width: 480px) {
     .login-card {
-        padding: 32px 24px;
+        padding: 24px;
     }
 
     .login-option-card {
