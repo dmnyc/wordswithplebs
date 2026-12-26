@@ -1,9 +1,20 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+/**
+ * What opens once a move is in: share it in the game's thread, zap the
+ * opponent, both, or neither. Two switches and the post itself; everything
+ * else appears only when it's needed.
+ */
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   setShareToNostrDefault,
   setShareMethodDefault,
-  getSaveShareSettingDefault,
-  setSaveShareSettingDefault,
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
 } from "../settings/appSettings";
@@ -25,7 +36,7 @@ import {
 } from "../stores/noteActionsStore";
 import AmountInput from "./AmountInput";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
-import { NotePreview, ShareToggle, savedTurnShareMode } from "./ShareControls";
+import { NotePreview, savedTurnShareMode } from "./ShareControls";
 import type { ImageStatus } from "../utils/canvasReadback";
 import "./ZapNudgeModal.css";
 
@@ -34,8 +45,6 @@ interface ZapNudgeModalProps {
   word: string;
   points: number;
   moveKind?: "move" | "skip";
-  myScore: number;
-  opponentScore: number;
   opponentLabel: string;
   opponentPubkey?: string;
   myPubkey?: string;
@@ -54,8 +63,7 @@ interface ZapNudgeModalProps {
   moveImage?: { src: string; alt: string } | null;
   moveImageStatus: ImageStatus;
   gameThread?: GameThreadState | null;
-  loadingThread?: boolean;
-  /** Rejects with a message to show (e.g. the image upload failed). */
+  /** Rejects with a message to show. */
   onConfirm: (options: {
     zapAmount: number;
     shareMode: ShareMode;
@@ -71,13 +79,54 @@ interface ZapNudgeModalProps {
 }
 
 const PRESET_AMOUNTS = [21, 50, 100, 500];
+
+const sats = (amount: number) => `${amount.toLocaleString()} sat${amount === 1 ? "" : "s"}`;
+
+/** The saved zap as the form holds it. No zap leaves 21 ready for when it's switched on. */
+function savedZap(): { on: boolean; amount: number | "custom"; custom: string } {
+  const saved = getZapNudgeDefaultAmount();
+  if (saved <= 0) return { on: false, amount: PRESET_AMOUNTS[0], custom: "" };
+  return PRESET_AMOUNTS.includes(saved)
+    ? { on: true, amount: saved, custom: "" }
+    : { on: true, amount: "custom", custom: String(saved) };
+}
+
+function SwitchRow({
+  label,
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+  /** Shown under the switch while it's on. */
+  children?: ReactNode;
+}) {
+  return (
+    <div className="turn-option">
+      <label className="turn-switch">
+        <span>{label}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      </label>
+      {checked && children}
+    </div>
+  );
+}
+
 export function ZapNudgeModal({
   open,
   word,
   points,
   moveKind,
-  myScore,
-  opponentScore,
   opponentLabel,
   opponentPubkey,
   myPubkey,
@@ -92,35 +141,26 @@ export function ZapNudgeModal({
   moveImage,
   moveImageStatus,
   gameThread,
-  loadingThread,
   onConfirm,
   onClose,
   onExited,
   onOpenWalletSettings,
 }: ZapNudgeModalProps) {
   useBodyScrollLock(open);
-  const [selectedAmount, setSelectedAmount] = useState<number | "custom" | 0>(
-    () => {
-      const saved = getZapNudgeDefaultAmount();
-      return saved > 0 && !PRESET_AMOUNTS.includes(saved) ? "custom" : saved;
-    },
-  );
-  const [customAmount, setCustomAmount] = useState(() => {
-    const saved = getZapNudgeDefaultAmount();
-    return saved > 0 && !PRESET_AMOUNTS.includes(saved) ? String(saved) : "";
-  });
+  const [zapOn, setZapOn] = useState(() => savedZap().on);
+  const [selectedAmount, setSelectedAmount] = useState(() => savedZap().amount);
+  const [customAmount, setCustomAmount] = useState(() => savedZap().custom);
   const [shareMode, setShareMode] = useState<ShareMode>(savedTurnShareMode);
-  const [saveShareSetting, setSaveShareSetting] = useState(() =>
-    getSaveShareSettingDefault(),
-  );
   // Anonymous players have no wallet and can't set one up.
-  const canZap = walletConnected || Boolean(onOpenWalletSettings);
-  const title = canZap ? "Share & Zap" : "Share your move";
+  const canZap = !zapsDisabled && (walletConnected || Boolean(onOpenWalletSettings));
+  const titleId = useId();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [includeImage, setIncludeImage] = useState(true);
+  // The main button glows until it's pressed.
+  const [pressed, setPressed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // null until edited, so the default memo tracks the current move.
   const [zapMemoDraft, setZapMemoDraft] = useState<string | null>(null);
+  const [editingMemo, setEditingMemo] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const isMountedRef = useRef(true);
   const customInputRef = useRef<HTMLInputElement>(null);
@@ -129,18 +169,15 @@ export function ZapNudgeModal({
   useEffect(() => {
     if (open) {
       setIsSubmitting(false);
-      setIncludeImage(true);
+      setPressed(false);
       setError(null);
       setZapMemoDraft(null);
       setEmojiOpen(false);
-      const saved = getZapNudgeDefaultAmount();
-      setSelectedAmount(
-        saved > 0 && !PRESET_AMOUNTS.includes(saved) ? "custom" : saved,
-      );
-      setCustomAmount(
-        saved > 0 && !PRESET_AMOUNTS.includes(saved) ? String(saved) : "",
-      );
-      setSaveShareSetting(getSaveShareSettingDefault());
+      setEditingMemo(false);
+      const zap = savedZap();
+      setZapOn(zap.on);
+      setSelectedAmount(zap.amount);
+      setCustomAmount(zap.custom);
       setShareMode(savedTurnShareMode());
     }
   }, [open]);
@@ -159,26 +196,21 @@ export function ZapNudgeModal({
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }, [customAmount]);
 
-  const selectPresetAmount = (amount: number) => {
-    setSelectedAmount(amount);
-    setZapNudgeDefaultAmount(amount);
-  };
-
   const resolvedZapAmount = useMemo(() => {
-    if (zapsDisabled || !walletConnected) return 0;
+    if (!zapOn || zapsDisabled || !walletConnected) return 0;
     if (selectedAmount === "custom") return customAmountValue;
     return selectedAmount;
-  }, [customAmountValue, selectedAmount, walletConnected, zapsDisabled]);
+  }, [customAmountValue, selectedAmount, walletConnected, zapOn, zapsDisabled]);
 
   const noteActions = useSyncExternalStore(subscribeToNoteActions, () =>
     getNoteActions(myPubkey),
   );
   const customAmountInvalid =
-    selectedAmount === "custom" && customAmountValue <= 0;
+    zapOn && canZap && walletConnected && selectedAmount === "custom" && customAmountValue <= 0;
   const hasZap = resolvedZapAmount > 0;
   const hasShare = shareMode !== "none";
-  const showZapMemoEditor =
-    !hasShare && !zapsDisabled && walletConnected && selectedAmount !== 0;
+  // With a post, the post says it all; a zap on its own carries the message.
+  const showZapMessage = !hasShare && zapOn && canZap && walletConnected;
   const zapTargetEventId = useMemo(
     () =>
       getFreshOpponentZapTarget({
@@ -200,28 +232,49 @@ export function ZapNudgeModal({
   }, [hasShare, zapTargetEventId, zapMemoDraft, moveKind, word, zapComment, gameLink]);
   const zapPreviewMeta =
     resolvedZapAmount > 0
-      ? `⚡ ${resolvedZapAmount.toLocaleString()} sat${resolvedZapAmount === 1 ? "" : "s"} · via Words With Zaps`
+      ? `⚡ ${sats(resolvedZapAmount)} · via Words With Zaps`
       : "zap · via Words With Zaps";
   const imageReady = moveImageStatus === "ready" && Boolean(moveImage);
-  const withImage = hasShare && imageReady && includeImage;
+  const withImage = hasShare && imageReady;
   const waitingForImage = hasShare && moveImageStatus === "drawing";
   const previewText = withImage ? withMediaLine(shareText, MEDIA_SLOT, gameLink) : shareText;
-  const confirmLabel = useMemo(() => {
-    if (hasZap && hasShare) return "Share & Zap";
-    if (hasZap && !hasShare) return "Zap";
-    if (!hasZap && hasShare) return "Share";
-    return "Done";
-  }, [hasShare, hasZap]);
+  const hasAction = hasShare || (zapOn && canZap && walletConnected);
+  const confirmLabel = hasZap
+    ? `${hasShare ? "Share & zap" : "Zap"} ${sats(resolvedZapAmount)}`
+    : hasShare
+      ? "Share"
+      : hasAction
+        ? "Zap"
+        : "Done";
 
-  useEffect(() => {
-    if (!open || !saveShareSetting) return;
-    if (shareMode === "none") {
-      setShareToNostrDefault(false);
-      return;
-    }
-    setShareToNostrDefault(true);
-    setShareMethodDefault(shareMode);
-  }, [open, shareMode, saveShareSetting]);
+  const confirm = () => {
+    if (isSubmitting || waitingForImage || customAmountInvalid) return;
+    // The next turn starts from what was used on this one.
+    if (canZap && walletConnected) setZapNudgeDefaultAmount(resolvedZapAmount);
+    setShareToNostrDefault(hasShare);
+    if (shareMode !== "none") setShareMethodDefault(shareMode);
+    setPressed(true);
+    setIsSubmitting(true);
+    setError(null);
+    Promise.resolve(
+      onConfirm({
+        zapAmount: resolvedZapAmount,
+        shareMode,
+        includeImage: withImage,
+        zapComment: hasZap ? outgoingZapComment : undefined,
+      }),
+    )
+      .catch((err) => {
+        if (isMountedRef.current) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      })
+      .finally(() => {
+        if (isMountedRef.current) {
+          setIsSubmitting(false);
+        }
+      });
+  };
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -264,10 +317,16 @@ export function ZapNudgeModal({
         className={`zap-modal t-modal ${motion}`}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
       >
-        <div className="zap-modal-header">
-          <h2>{title}</h2>
+        <div className="zap-modal-header turn-header">
+          <div>
+            <h2 id={titleId}>
+              {word || "Your move"}
+              {points > 0 && <span className="turn-points"> +{points}</span>}
+            </h2>
+            <p className="turn-next">Your move is in. {opponentLabel} is up next.</p>
+          </div>
           <button
             className="zap-modal-close"
             onClick={onClose}
@@ -279,211 +338,77 @@ export function ZapNudgeModal({
         </div>
 
         <div className="zap-modal-body">
-          <div className="zap-summary">
-            <div className="zap-summary-top">
-              <div className="zap-summary-word">{word || "Your move"}</div>
-              <div className="zap-summary-points">
-                {points} point{points === 1 ? "" : "s"}
+          <div className="turn-options">
+            <SwitchRow
+              label="Share in the game thread"
+              checked={hasShare}
+              disabled={isSubmitting}
+              onChange={(on) => setShareMode(on ? "public-thread" : "none")}
+            />
+            {canZap && !walletConnected && (
+              <div className="turn-option turn-switch">
+                <span>Zap {opponentLabel}</span>
+                <button
+                  className="turn-link"
+                  type="button"
+                  onClick={onOpenWalletSettings}
+                  disabled={isSubmitting}
+                >
+                  Connect a wallet
+                </button>
               </div>
-            </div>
-            <div className="zap-summary-scores">
-              <div>
-                <span className="zap-summary-label">You</span>
-                <span className="zap-summary-value">{myScore}</span>
-              </div>
-              <div>
-                <span className="zap-summary-label">{opponentLabel}</span>
-                <span className="zap-summary-value">{opponentScore}</span>
-              </div>
-            </div>
-          </div>
-
-          {canZap && (
-            <div className="zap-section">
-              <h3>Nudge opponent with a zap?</h3>
-              {zapsDisabled ? (
-                <p className="zap-hint">Gameplay zaps are disabled.</p>
-              ) : !walletConnected ? (
-                <div className="zap-wallet-cta">
-                  <p className="zap-hint">Connect a wallet to send a zap.</p>
-                  {onOpenWalletSettings && (
+            )}
+            {canZap && walletConnected && (
+              <SwitchRow
+                label={`Zap ${opponentLabel}`}
+                checked={zapOn}
+                disabled={isSubmitting}
+                onChange={setZapOn}
+              >
+                <div className="turn-amounts" role="group" aria-label="Zap amount in sats">
+                  {PRESET_AMOUNTS.map((amount) => (
                     <button
-                      className="zap-btn tertiary"
+                      key={amount}
+                      className={`zap-amount-btn ${selectedAmount === amount ? "active" : ""}`}
+                      aria-pressed={selectedAmount === amount}
+                      onClick={() => setSelectedAmount(amount)}
                       type="button"
-                      onClick={onOpenWalletSettings}
                       disabled={isSubmitting}
                     >
-                      Open Wallet Settings
+                      {amount}
+                    </button>
+                  ))}
+                  {selectedAmount === "custom" ? (
+                    <AmountInput
+                      ref={customInputRef}
+                      className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
+                      placeholder="sats"
+                      aria-label="Custom zap amount in sats"
+                      aria-invalid={customAmountInvalid}
+                      value={customAmount}
+                      disabled={isSubmitting}
+                      onValueChange={setCustomAmount}
+                    />
+                  ) : (
+                    <button
+                      className="zap-amount-btn"
+                      onClick={() => {
+                        setSelectedAmount("custom");
+                        requestAnimationFrame(() => customInputRef.current?.focus());
+                      }}
+                      type="button"
+                      disabled={isSubmitting}
+                    >
+                      Other
                     </button>
                   )}
                 </div>
-              ) : (
-                <>
-                  <div className="zap-amounts">
-                    <button
-                      className={`zap-amount-btn ${selectedAmount === 0 ? "active" : ""}`}
-                      onClick={() => selectPresetAmount(0)}
-                      type="button"
-                      disabled={isSubmitting}
-                    >
-                      No zap
-                    </button>
-                    {PRESET_AMOUNTS.map((amount) => (
-                      <button
-                        key={amount}
-                        className={`zap-amount-btn ${selectedAmount === amount ? "active" : ""}`}
-                        onClick={() => selectPresetAmount(amount)}
-                        type="button"
-                        disabled={isSubmitting}
-                      >
-                        {amount}
-                      </button>
-                    ))}
-                    {selectedAmount === "custom" ? (
-                      <AmountInput
-                        ref={customInputRef}
-                        className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
-                        placeholder="sats"
-                        aria-label="Custom zap amount in sats"
-                        value={customAmount}
-                        disabled={isSubmitting}
-                        onValueChange={setCustomAmount}
-                        onBlur={() => {
-                          if (customAmountValue > 0) {
-                            setZapNudgeDefaultAmount(customAmountValue);
-                          }
-                        }}
-                      />
-                    ) : (
-                      <button
-                        className="zap-amount-btn"
-                        onClick={() => {
-                          setSelectedAmount("custom");
-                          requestAnimationFrame(() => customInputRef.current?.focus());
-                        }}
-                        type="button"
-                        disabled={isSubmitting}
-                      >
-                        Custom
-                      </button>
-                    )}
-                  </div>
-                  {selectedAmount === "custom" && customAmountInvalid && (
-                    <p className="zap-custom-error-line">Enter a zap amount.</p>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="zap-share-stack">
-            <div className="zap-share-head">
-              <h3>Share</h3>
-              <label className="zap-save-setting">
-                <input
-                  type="checkbox"
-                  checked={saveShareSetting}
-                  disabled={isSubmitting}
-                  onChange={() => {
-                    setSaveShareSetting((prev) => {
-                      const next = !prev;
-                      setSaveShareSettingDefault(next);
-                      if (next) {
-                        if (shareMode === "none") {
-                          setShareToNostrDefault(false);
-                        } else {
-                          setShareToNostrDefault(true);
-                          setShareMethodDefault(shareMode);
-                        }
-                      }
-                      return next;
-                    });
-                  }}
-                />
-                <span>Save share setting</span>
-              </label>
-            </div>
-            <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
+              </SwitchRow>
+            )}
           </div>
-          {showZapMemoEditor && (
+
+          {hasShare && (
             <>
-              <div className="zap-memo-field">
-                <div className="zap-memo-head">
-                  <label className="zap-memo-label" htmlFor="turn-zap-memo">
-                    Zap memo
-                  </label>
-                  <EmojiButton
-                    open={emojiOpen}
-                    onToggle={() => setEmojiOpen((o) => !o)}
-                    disabled={isSubmitting}
-                  />
-                </div>
-                <textarea
-                  id="turn-zap-memo"
-                  ref={zapMemoRef}
-                  className="zap-memo-input"
-                  rows={2}
-                  maxLength={200}
-                  value={zapMemo}
-                  onChange={(e) => setZapMemoDraft(e.target.value)}
-                  disabled={isSubmitting}
-                />
-                {emojiOpen && (
-                  <EmojiPanel
-                    onPick={(emoji) => {
-                      const el = zapMemoRef.current;
-                      const start = el?.selectionStart ?? zapMemo.length;
-                      const end = el?.selectionEnd ?? start;
-                      const next = zapMemo.slice(0, start) + emoji + zapMemo.slice(end);
-                      setEmojiOpen(false);
-                      if (next.length > 200) return;
-                      setZapMemoDraft(next);
-                      requestAnimationFrame(() => {
-                        el?.focus();
-                        el?.setSelectionRange(start + emoji.length, start + emoji.length);
-                      });
-                    }}
-                    onClose={() => {
-                      setEmojiOpen(false);
-                      zapMemoRef.current?.focus();
-                    }}
-                  />
-                )}
-                <span className="zap-memo-hint">
-                  The game link is added after your memo.
-                </span>
-              </div>
-              <div className="zap-preview">
-                <div className="zap-preview-title">Zap message preview</div>
-                <div className="zap-thread-status">
-                  {zapTargetEventId
-                    ? `Zaps ${opponentLabel}'s last post in this game's thread`
-                    : loadingThread
-                      ? `Checking game thread for ${opponentLabel}'s last post...`
-                      : `Sends as a profile zap to ${opponentLabel}`}
-                </div>
-                <NotePreview
-                  text={zapComment}
-                  authorName={authorName}
-                  authorPicture={authorPicture}
-                  mentionNames={mentionNames}
-                  meta={zapPreviewMeta}
-                />
-              </div>
-            </>
-          )}
-          {shareMode !== "none" && (
-            <div className="zap-preview">
-              <div className="zap-preview-title">
-                {gameThread ? "Game thread reply preview" : "Game thread post preview"}
-              </div>
-              <div className="zap-thread-status">
-                {gameThread
-                  ? `Replying in this game's thread (${gameThread.postCount} ${gameThread.postCount === 1 ? "post" : "posts"} so far)`
-                  : loadingThread
-                    ? "Checking for existing game thread..."
-                    : "Starts a new game thread — future turns will reply here"}
-              </div>
               <NotePreview
                 text={previewText}
                 authorName={authorName}
@@ -506,7 +431,77 @@ export function ZapNudgeModal({
                   post is text only.
                 </p>
               )}
-            </div>
+            </>
+          )}
+
+          {showZapMessage && (
+            <>
+              <NotePreview
+                text={zapComment}
+                authorName={authorName}
+                authorPicture={authorPicture}
+                mentionNames={mentionNames}
+                gameLink={gameLink}
+                meta={zapPreviewMeta}
+              />
+              {editingMemo ? (
+                <div className="zap-memo-field turn-memo">
+                  <div className="zap-memo-head">
+                    <label className="zap-memo-label" htmlFor="turn-zap-memo">
+                      Message
+                    </label>
+                    <EmojiButton
+                      open={emojiOpen}
+                      onToggle={() => setEmojiOpen((o) => !o)}
+                      disabled={isSubmitting}
+                    />
+                  </div>
+                  <textarea
+                    id="turn-zap-memo"
+                    ref={zapMemoRef}
+                    className="zap-memo-input"
+                    rows={2}
+                    maxLength={200}
+                    value={zapMemo}
+                    onChange={(e) => setZapMemoDraft(e.target.value)}
+                    disabled={isSubmitting}
+                  />
+                  {emojiOpen && (
+                    <EmojiPanel
+                      onPick={(emoji) => {
+                        const el = zapMemoRef.current;
+                        const start = el?.selectionStart ?? zapMemo.length;
+                        const end = el?.selectionEnd ?? start;
+                        const next = zapMemo.slice(0, start) + emoji + zapMemo.slice(end);
+                        setEmojiOpen(false);
+                        if (next.length > 200) return;
+                        setZapMemoDraft(next);
+                        requestAnimationFrame(() => {
+                          el?.focus();
+                          el?.setSelectionRange(start + emoji.length, start + emoji.length);
+                        });
+                      }}
+                      onClose={() => {
+                        setEmojiOpen(false);
+                        zapMemoRef.current?.focus();
+                      }}
+                    />
+                  )}
+                </div>
+              ) : (
+                <button
+                  className="turn-link turn-edit"
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setEditingMemo(true);
+                    requestAnimationFrame(() => zapMemoRef.current?.focus());
+                  }}
+                >
+                  Edit message
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -514,58 +509,28 @@ export function ZapNudgeModal({
           {error && (
             <div className="zap-error" role="alert">
               <span>{error}</span>
-              {withImage && (
-                <button
-                  type="button"
-                  className="zap-error-action"
-                  disabled={isSubmitting}
-                  onClick={() => {
-                    setIncludeImage(false);
-                    setError(null);
-                  }}
-                >
-                  Post without snapshot
-                </button>
-              )}
             </div>
           )}
 
-          <div className="zap-actions">
+          <div className="turn-actions">
             <button
-              className="zap-btn primary"
-              disabled={isSubmitting || waitingForImage}
-              onClick={() => {
-                if (isSubmitting || waitingForImage) return;
-                const zapAmountToSend = customAmountInvalid ? 0 : resolvedZapAmount;
-                if (!zapsDisabled && walletConnected) {
-                  if (selectedAmount !== "custom" || customAmountValue > 0) {
-                    setZapNudgeDefaultAmount(zapAmountToSend);
-                  }
-                }
-                setIsSubmitting(true);
-                setError(null);
-                Promise.resolve(
-                  onConfirm({
-                    zapAmount: zapAmountToSend,
-                    shareMode,
-                    includeImage: withImage,
-                    zapComment: zapAmountToSend > 0 ? outgoingZapComment : undefined,
-                  }),
-                )
-                  .catch((err) => {
-                    if (isMountedRef.current) {
-                      setError(err instanceof Error ? err.message : String(err));
-                    }
-                  })
-                  .finally(() => {
-                    if (isMountedRef.current) {
-                      setIsSubmitting(false);
-                    }
-                  });
-              }}
+              className={`zap-btn primary${hasAction && !pressed ? " glowing" : ""}`}
+              type="button"
+              disabled={isSubmitting || (hasAction && waitingForImage) || customAmountInvalid}
+              onClick={confirm}
             >
               {isSubmitting ? (withImage ? "Uploading snapshot…" : "Sending…") : confirmLabel}
             </button>
+            {hasAction && (
+              <button
+                className="zap-btn turn-skip"
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting}
+              >
+                Not now
+              </button>
+            )}
           </div>
         </div>
       </div>

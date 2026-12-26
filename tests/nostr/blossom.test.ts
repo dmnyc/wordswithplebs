@@ -90,6 +90,22 @@ describe("Blossom uploads", () => {
       expect(event.tags).toContainEqual(["x", HASH_OF_ABC]);
     });
 
+    it("tries the same server again with the same signature when it's listed twice", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(new Response("", { status: 503 }))
+        .mockImplementation(async (_url: string, init: { headers: Record<string, string> }) =>
+          new Response(JSON.stringify({ url: "https://a.example/x.png", sha256: init.headers["X-SHA-256"], size: 3 })),
+        );
+      vi.stubGlobal("fetch", fetchMock);
+      const blob = await uploadToBlossom(new Blob(["abc"]), {
+        servers: ["https://a.example", "https://a.example"],
+      });
+      expect(blob.url).toBe("https://a.example/x.png");
+      const [first, second] = fetchMock.mock.calls.map(([, init]) => init.headers.Authorization);
+      expect(second).toBe(first);
+    });
+
     it("reports the server's reason when it refuses", async () => {
       fetchMock.mockResolvedValue(
         new Response("no", { status: 413, headers: { "X-Reason": "File too large" } }),

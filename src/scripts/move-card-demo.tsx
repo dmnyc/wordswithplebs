@@ -4,7 +4,7 @@
  * real renderer (short word, long word with a blank, a bingo, a bonus word,
  * a zap square).
  * Add &editor=1 to open the turn editor with the first one, as a player
- * sees it before signing.
+ * sees it before signing (&wallet=0 for no wallet).
  */
 import { useEffect, useState } from "react";
 import { ZapNudgeModal } from "../components/ZapNudgeModal";
@@ -400,10 +400,9 @@ function MoveCards() {
         open={editorOpen}
         word={SAMPLES[0].word}
         points={SAMPLES[0].points}
-        myScore={SAMPLES[0].playerScore}
-        opponentScore={SAMPLES[0].opponentScore}
         opponentLabel={SAMPLES[0].opponentName}
-        walletConnected
+        walletConnected={new URLSearchParams(window.location.search).get("wallet") !== "0"}
+        onOpenWalletSettings={() => {}}
         zapsDisabled={false}
         shareText={buildTurnShareText(
           { ...SAMPLES[0], isFirstMove: false, kind: "move" },
@@ -414,9 +413,8 @@ function MoveCards() {
         mentionNames={{ [DEMO_OPPONENT]: SAMPLES[0].opponentName }}
         moveImage={urls[0] ? { src: urls[0], alt: moveCardAlt(SAMPLES[0]) } : null}
         moveImageStatus={status}
-        onConfirm={async ({ includeImage }) => {
+        onConfirm={async () => {
           await new Promise((r) => setTimeout(r, 600));
-          if (includeImage) throw new Error("The snapshot didn't upload (demo). Nothing was posted.");
           setEditorOpen(false);
         }}
         onClose={() => setEditorOpen(false)}
