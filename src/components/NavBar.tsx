@@ -12,7 +12,9 @@ import {
   getDevToolsVisible,
   setDevToolsVisible,
   getMoveCardsEnabled,
+  getTurnScreenEnabled,
   setMoveCardsEnabled,
+  setTurnScreenEnabled,
   subscribeAppSettings,
 } from "../settings/appSettings";
 import NotificationBell from "./NotificationBell";
@@ -30,7 +32,9 @@ import {
   TbLink,
   TbLogout,
   TbPhoto,
+  TbShare,
   TbSparkles,
+  TbUserCheck,
   TbUserEdit,
 } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
@@ -48,9 +52,15 @@ interface NavBarProps {
   walletUsdbBalance?: string | null;
   walletStableBalanceActive?: boolean;
   walletLoading?: boolean;
+  /** The wallet couldn't be reached, so its balance is unknown. */
+  walletUnreachable?: boolean;
   walletType?: WalletProviderType;
   onOpenWalletSettings?: () => void;
   onOpenProfileSettings?: () => void;
+  /** Set while playing anonymously: the generated name. */
+  anonymousName?: string;
+  /** Turn the anonymous account into a regular one. */
+  onKeepAccount?: () => void;
   onOpenAbout?: () => void;
   onOpenRules?: () => void;
   onShareGame?: () => void;
@@ -88,9 +98,12 @@ export function NavBar({
   walletUsdbBalance,
   walletStableBalanceActive,
   walletLoading,
+  walletUnreachable,
   walletType,
   onOpenWalletSettings,
   onOpenProfileSettings,
+  anonymousName,
+  onKeepAccount,
   onOpenAbout,
   onOpenRules,
   onShareGame,
@@ -131,6 +144,7 @@ export function NavBar({
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
   const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
   const [moveCardsOn, setMoveCardsOn] = useState(getMoveCardsEnabled);
+  const [turnScreenOn, setTurnScreenOn] = useState(getTurnScreenEnabled);
   const [nostrClient, setNostrClient] = useState(getDefaultNostrClient);
 
   // Settings can change from another device (synced via relays); re-read
@@ -165,6 +179,7 @@ export function NavBar({
   useEffect(() => {
     return subscribeAppSettings(() => {
       setHideBalance(getBalanceHidden());
+      setTurnScreenOn(getTurnScreenEnabled());
     });
   }, []);
 
@@ -205,7 +220,7 @@ export function NavBar({
       image?: string;
     } | null) || user?.profile;
   const displayName =
-    profile?.displayName || profile?.display_name || profile?.name || "You";
+    profile?.displayName || profile?.display_name || profile?.name || anonymousName || "You";
   const picture = profile?.picture || profile?.image;
   const balanceKnown = walletBalance !== undefined && walletBalance !== null;
   const hasWallet = walletConnected || walletType !== "none";
@@ -216,9 +231,11 @@ export function NavBar({
     ? `$${walletUsdbBalance}`
     : balanceKnown
       ? walletBalance.toLocaleString()
-      : hasWallet || walletLoading
-        ? "..."
-        : "Set up";
+      : hasWallet && walletUnreachable
+        ? "Offline"
+        : hasWallet || walletLoading
+          ? "..."
+          : "Set up";
 
   return (
     <nav className={`main-nav${collapsed ? " collapsed" : ""}`}>
@@ -352,6 +369,18 @@ export function NavBar({
             )}
 
             <div className="menu-group">
+              {anonymousName && onKeepAccount && (
+                <button
+                  className="menu-item icon-row support"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onKeepAccount();
+                  }}
+                >
+                  <TbUserCheck className="menu-icon" aria-hidden="true" />
+                  Keep this account
+                </button>
+              )}
               {onOpenProfileSettings && (
                 <button
                   className="menu-item icon-row"
@@ -389,7 +418,7 @@ export function NavBar({
                 <TbKey className="menu-icon" aria-hidden="true" />
                 Signer
                 <span className="menu-item-value muted">
-                  {getSignerDisplayLabel(connectionMethod)}
+                  {anonymousName ? "This browser" : getSignerDisplayLabel(connectionMethod)}
                 </span>
               </div>
             </div>
@@ -406,6 +435,22 @@ export function NavBar({
                   onChange={(e) => {
                     setZapAnimationOn(e.target.checked);
                     setZapAnimationEnabled(e.target.checked);
+                  }}
+                />
+              </label>
+              <label
+                className="menu-item icon-row menu-switch"
+                title="Offer to share your move and zap your opponent after each turn"
+              >
+                <TbShare className="menu-icon" aria-hidden="true" />
+                Share &amp; zap prompt
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={turnScreenOn}
+                  onChange={(e) => {
+                    setTurnScreenOn(e.target.checked);
+                    setTurnScreenEnabled(e.target.checked);
                   }}
                 />
               </label>
@@ -506,7 +551,7 @@ export function NavBar({
                 }}
               >
                 <TbLogout className="menu-icon" aria-hidden="true" />
-                Disconnect
+                {anonymousName ? "Leave account" : "Disconnect"}
               </button>
             </div>
           </div>

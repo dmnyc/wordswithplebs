@@ -1,4 +1,12 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useSyncExternalStore,
+  lazy,
+  Suspense,
+} from "react";
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
@@ -24,7 +32,10 @@ import {
   stopUserGamesSync,
 } from "./stores/userGamesStore";
 import { clearGamestrCache } from "./nostr/gamestr";
+import { getLateSignerAnswers, subscribeToLateSignerAnswers } from "./nostr/signerCheck";
 import { getZapAnimationEnabled } from "./settings/appSettings";
+import { publishAnonymousAccount } from "./nostr/anonymousAccount";
+import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
 import { otherPlayer } from "./utils/otherPlayer";
 import "./index.css";
 
@@ -42,8 +53,19 @@ function zapAnimationAllowed(): boolean {
 // Rarely opened, heavy panels load on first use instead of with the app.
 const WalletSettings = lazy(() => import("./components/WalletSettings"));
 const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
+const KeepAccountModal = lazy(() =>
+  import("./components/AnonymousModals").then((m) => ({ default: m.KeepAccountModal })),
+);
+const LeaveAnonymousModal = lazy(() =>
+  import("./components/AnonymousModals").then((m) => ({ default: m.LeaveAnonymousModal })),
+);
+const NoteComposer = lazy(() => import("./components/NoteComposer"));
+/** How often to retry publishing an anonymous profile that hasn't gone out. */
+const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
+import ComposeFab from "./components/ComposeFab";
+import { useIsAnnouncer } from "./hooks/useIsAnnouncer";
 
 type Screen = "login" | "lobby" | "game";
 
@@ -132,6 +154,29 @@ function App() {
     restoreWalletForUser,
     suspendSession: suspendWalletSession,
   } = useWallet();
+  // Set while the signed-in player is playing anonymously.
+  const deviceAnonymousAccount = useAnonymousAccount();
+  const anonymousAccount =
+    user && deviceAnonymousAccount?.pubkey === user.pubkey ? deviceAnonymousAccount : null;
+  const isAnonymous = Boolean(anonymousAccount);
+  const [anonymousDialog, setAnonymousDialog] = useState<"keep" | "leave" | null>(null);
+  const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
+  const [showNoteComposer, setShowNoteComposer] = useState(false);
+  // For announcements from the app: only keys in the site's nostr.json see it.
+  const canAnnounce = useIsAnnouncer(isAnonymous ? null : user?.pubkey);
+
+  // Usually published before sign-in; this covers starting offline.
+  useEffect(() => {
+    if (!anonymousAccount || anonymousAccount.published) return;
+    const publish = () =>
+      void publishAnonymousAccount(anonymousAccount).catch((err) =>
+        console.warn("[App] Anonymous profile not published yet:", err),
+      );
+    publish();
+    const id = window.setInterval(publish, ANONYMOUS_PUBLISH_RETRY_MS);
+    return () => window.clearInterval(id);
+  }, [anonymousAccount]);
+
   const [walletRestoredForPubkey, setWalletRestoredForPubkey] = useState<
     string | null
   >(null);
@@ -342,6 +387,13 @@ function App() {
     }
   }, [isConnected, screen, prefillGameId]);
 
+  // Reads wait for the signer to confirm the account. When it answers only
+  // after they gave up, the effects that start them run again.
+  const lateSignerAnswers = useSyncExternalStore(
+    subscribeToLateSignerAnswers,
+    getLateSignerAnswers,
+  );
+
   useEffect(() => {
     if (!isConnected || !user?.pubkey) {
       setWalletRestoredForPubkey(null);
@@ -359,7 +411,7 @@ function App() {
     return () => {
       canceled = true;
     };
-  }, [isConnected, restoreWalletForUser, user?.pubkey]);
+  }, [isConnected, restoreWalletForUser, user?.pubkey, lateSignerAnswers]);
 
   // True from sign-in until the saved-wallet restore has finished, so the UI
   // can say it's looking instead of asking a returning user to set one up.
@@ -369,6 +421,7 @@ function App() {
   >(null);
   const walletChecking =
     isConnected &&
+    !isAnonymous &&
     !!user?.pubkey &&
     walletCheckExpiredFor !== user.pubkey &&
     (walletRestoredForPubkey !== user.pubkey || !!walletState.loading);
@@ -549,7 +602,7 @@ function App() {
       stopSubscriptions();
       stopUserGamesSync();
     };
-  }, [isConnected, user?.pubkey]);
+  }, [isConnected, user?.pubkey, lateSignerAnswers]);
 
   const handleConnected = () => {
     setScreen("lobby");
@@ -619,6 +672,12 @@ function App() {
     setScreen("login");
   };
 
+  // Leaving an anonymous account deletes its only key, so ask first.
+  const handleDisconnectClick = () => {
+    if (isAnonymous) setAnonymousDialog("leave");
+    else void handleDisconnect();
+  };
+
   return (
     <div className={`app ${screen === "game" ? "game-mode" : ""}`}>
       {dictionaryError && (
@@ -646,17 +705,21 @@ function App() {
       {screen === "lobby" && (
         <>
           <NavBar
+            key={isAnonymous ? "anonymous" : "account"}
             user={user}
-            onDisconnect={handleDisconnect}
-            onOpenSupportZap={handleOpenCreatorZap}
+            onDisconnect={handleDisconnectClick}
+            anonymousName={anonymousAccount?.name}
+            onKeepAccount={handleKeepAccount}
+            onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             walletConnected={walletReady}
             walletBalance={walletState.balance}
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
+            walletUnreachable={walletState.unreachable}
             walletType={walletType}
-            onOpenWalletSettings={handleOpenWalletSettings}
-            onOpenProfileSettings={handleOpenProfileSettings}
+            onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
+            onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
@@ -669,7 +732,8 @@ function App() {
             onGameStart={handleGameStart}
             onToast={showToast}
             onZapSent={handleZapSent}
-            onOpenWallet={() => setShowWalletSettings(true)}
+            onOpenWallet={isAnonymous ? undefined : handleOpenWalletSettings}
+            onKeepAccount={isAnonymous ? handleKeepAccount : undefined}
             walletChecking={walletChecking}
             prefillGameId={prefillGameId}
             prefillError={prefillError}
@@ -677,22 +741,31 @@ function App() {
         </>
       )}
 
+      {/* Lobby only: in a game it would sit on the rack and controls. */}
+      {screen === "lobby" && canAnnounce && (
+        <ComposeFab onClick={() => setShowNoteComposer(true)} />
+      )}
+
       {screen === "game" && gameSession && (
         <>
           <NavBar
+            key={isAnonymous ? "anonymous" : "account"}
             user={user}
-            onDisconnect={handleDisconnect}
+            onDisconnect={handleDisconnectClick}
+            anonymousName={anonymousAccount?.name}
+            onKeepAccount={handleKeepAccount}
             onBackToLobby={handleBackToLobby}
-            onOpenSupportZap={handleOpenCreatorZap}
+            onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             collapsible
             walletConnected={walletReady}
             walletBalance={walletState.balance}
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletChecking}
+            walletUnreachable={walletState.unreachable}
             walletType={walletType}
-            onOpenWalletSettings={handleOpenWalletSettings}
-            onOpenProfileSettings={handleOpenProfileSettings}
+            onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
+            onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
@@ -707,8 +780,8 @@ function App() {
             opponentPubkey={gameSession.opponentPubkey}
             threadRequest={gameSession.threadRequest}
             onToast={showToast}
-            onOpenCreatorZap={handleOpenCreatorZap}
-            onOpenWalletSettings={handleOpenWalletSettings}
+            onOpenCreatorZap={isAnonymous ? undefined : handleOpenCreatorZap}
+            onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenRelayList={handleOpenRelayList}
             onBackToLobby={handleBackToLobby}
             onZapSent={handleZapSent}
@@ -738,6 +811,40 @@ function App() {
           <ProfileSettings
             onClose={handleCloseProfileSettings}
             onToast={showToast}
+          />
+        )}
+
+        {showNoteComposer && canAnnounce && user && (
+          <NoteComposer
+            key={user.pubkey}
+            pubkey={user.pubkey}
+            onClose={() => setShowNoteComposer(false)}
+          />
+        )}
+
+        {anonymousAccount && anonymousDialog === "keep" && (
+          <KeepAccountModal
+            account={anonymousAccount}
+            onClose={() => setAnonymousDialog(null)}
+            onKept={(name) => {
+              setAnonymousDialog(null);
+              // The menu bar remounts and reads this until relays answer.
+              if (user) user.profile = { name, displayName: name };
+              showToast("This account is yours now.");
+            }}
+          />
+        )}
+
+        {anonymousAccount && anonymousDialog === "leave" && (
+          <LeaveAnonymousModal
+            account={anonymousAccount}
+            onClose={() => setAnonymousDialog(null)}
+            onKeep={handleKeepAccount}
+            onLeave={async () => {
+              setAnonymousDialog(null);
+              await handleDisconnect();
+              clearAnonymousAccount();
+            }}
           />
         )}
       </Suspense>

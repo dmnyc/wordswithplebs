@@ -203,6 +203,31 @@ export function setMoveCardsEnabled(enabled: boolean): void {
   }
 }
 
+const TURN_SCREEN_KEY = "wordswithzaps_turn_screen";
+
+/** Whether the Share & Zap screen opens after each of your moves. */
+export function getTurnScreenEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem(TURN_SCREEN_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setTurnScreenEnabled(enabled: boolean): void {
+  try {
+    const current = getTurnScreenEnabled();
+    localStorage.setItem(TURN_SCREEN_KEY, String(enabled));
+    if (current !== enabled) {
+      notifyListeners();
+      updateSetting("turnScreen", enabled);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 /** The Nostr client posts open in (an id from NOSTR_CLIENTS). */
 export function getDefaultNostrClient(): string {
   if (typeof window === "undefined") return DEFAULT_NOSTR_CLIENT_ID;

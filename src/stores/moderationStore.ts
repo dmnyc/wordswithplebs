@@ -9,6 +9,7 @@
  *
  * No answer from relays is not an empty list: the cached copy stays.
  */
+import { signerConfirmed } from "../nostr/signerCheck";
 import { collectMuteTags, emptyMuteSet, type MuteSet } from "../utils/mute";
 import { muteTagParts } from "../utils/muteReason";
 
@@ -123,7 +124,13 @@ export async function loadModeration(pubkey: string): Promise<void> {
     } else if (muteEvent.content) {
       // A signer that refuses or can't decrypt keeps the previous private
       // entries, and the list id is left unrecorded so the next load retries.
+      // The public half needs no signer, so it applies while the card is open.
+      setState({
+        ...state,
+        mute: muteOf({ publicTags: muteEvent.tags, privateTags: stored?.privateTags ?? [] }),
+      });
       try {
+        if (!(await signerConfirmed(pubkey))) throw new Error("Signer hasn't confirmed the account");
         privateTags = await decryptOwnList(pubkey, muteEvent.content);
       } catch {
         privateTags = stored?.privateTags ?? [];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitWithin, sniffImageType, stripMetadata } from "../../src/composer/imagePrep";
+import { fitWithin, imageFileName, sniffImageType, stripMetadata } from "../../src/composer/imagePrep";
 
 const bytes = (...parts: (number[] | string)[]) =>
   new Uint8Array(
@@ -92,5 +92,13 @@ describe("picking and sizing", () => {
   it("only shrinks what is over 2048 px", () => {
     expect(fitWithin(2048, 100)).toBeNull();
     expect(fitWithin(4032, 3024)).toEqual({ width: 2048, height: 1536 });
+  });
+
+  it("names a picture after its file, ending as it will be saved", () => {
+    expect(imageFileName("Board.JPEG", "image/jpeg")).toBe("Board.JPEG");
+    expect(imageFileName("my.board.png", "image/jpeg")).toBe("my.board.jpg");
+    expect(imageFileName("board", "image/webp")).toBe("board.webp");
+    expect(imageFileName("", "image/png")).toBe("image.png");
+    expect(imageFileName(".png", "image/png")).toBe("image.png");
   });
 });

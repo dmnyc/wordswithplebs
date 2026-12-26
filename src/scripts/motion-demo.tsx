@@ -238,8 +238,6 @@ export default function MotionDemo() {
           open={shareOpen}
           word="TOXIN"
           points={41}
-          myScore={41}
-          opponentScore={0}
           opponentLabel="nodesy"
           walletConnected
           zapsDisabled={false}

@@ -30,6 +30,38 @@ describe("turn post text", () => {
     );
   });
 
+  it("announces the move's biggest achievement", () => {
+    const first = (extra: object, isFirstMove = false) =>
+      buildTurnShareText(
+        { word: "SATS", points: 58, isFirstMove, kind: "move", ...extra },
+        { opponentNpub: NPUB, gameLink: LINK },
+      ).split("\n\n")[isFirstMove ? 1 : 0];
+
+    expect(first({ bingo: true, zapBonus: 21, bonusWords: ["SATS"] })).toBe(
+      "⚡️ ZAPATHON! I just played SATS for 58 points in #WordsWithZaps, using all 7 tiles for a +42 bonus.",
+    );
+    expect(first({ zapBonus: 21, bonusWords: ["sats"] })).toBe(
+      "I just played SATS for 58 points in #WordsWithZaps, a bonus word worth double.",
+    );
+    expect(first({ bonusWords: ["HODL"] })).toBe(
+      "I just played SATS for 58 points in #WordsWithZaps, with the bonus word HODL worth double.",
+    );
+    expect(first({ zapBonus: 21 })).toBe("I just played SATS for 58 points in #WordsWithZaps and hit a zap square for +21.");
+    expect(first({ zapBonus: 42 })).toBe("I just played SATS for 58 points in #WordsWithZaps and hit 2 zap squares for +42.");
+    expect(first({ bingo: false, zapBonus: 0, bonusWords: [] })).toBe("I just played SATS for 58 points in #WordsWithZaps.");
+    expect(first({ bingo: true }, true)).toBe("⚡️ ZAPATHON! I just played SATS for 58 points, using all 7 tiles for a +42 bonus.");
+  });
+
+  it("keeps the phrase the move history reads times from", () => {
+    for (const extra of [{ bingo: true }, { zapBonus: 21 }, { bonusWords: ["SATS"] }]) {
+      const text = buildTurnShareText(
+        { word: "SATS", points: 58, isFirstMove: false, kind: "move", ...extra },
+        { gameLink: LINK },
+      );
+      expect(text).toContain("played SATS for 58 points");
+    }
+  });
+
   it("covers passes and swaps", () => {
     expect(
       buildTurnShareText(

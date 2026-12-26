@@ -55,8 +55,8 @@ export interface UseWalletReturn {
   // NWC (Bring Your Own NWC)
   connectNwcWallet: (
     uri: string,
-    options?: { name?: string },
-  ) => Promise<void>;
+    options?: { name?: string; ciphertext?: string },
+  ) => Promise<{ saved: boolean }>;
   reconnectNwcWallet: () => Promise<void>;
   hasNwcWallet: boolean;
   nwcCapabilities: NwcCapabilities;
@@ -118,6 +118,7 @@ function mapToWalletState(
     usdbBalanceFormatted: isSpark ? storeState.usdbBalanceFormatted : null,
     stableBalanceActive: isSpark ? storeState.stableBalanceActive : false,
     loading: storeState.loading,
+    unreachable: storeState.unreachable,
     activeWallet: storeState.activeWallet,
     wallets: storeState.wallets,
   };
@@ -220,11 +221,12 @@ export function useWallet(): UseWalletReturn {
   }, []);
 
   const handleConnectNwcWallet = useCallback(
-    async (uri: string, options?: { name?: string }) => {
+    async (uri: string, options?: { name?: string; ciphertext?: string }) => {
       const result = await connectNwc(uri, options);
       if (!result.success) {
         throw new Error(result.error || "Failed to connect NWC wallet");
       }
+      return { saved: result.saved !== false };
     },
     [],
   );

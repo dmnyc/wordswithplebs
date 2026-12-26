@@ -4,12 +4,18 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   classifyPrivateKeyInput,
   decodePrivateKeyInput,
-  encryptToNcryptsec,
 } from "../nostr/keys";
 import {
   publishNewAccountProfile,
   publishNip65RelayList,
 } from "../nostr/client";
+import {
+  ANONYMOUS_ABOUT,
+  createAnonymousAccount,
+  publishAnonymousAccount,
+  randomAnonymousName,
+} from "../nostr/anonymousAccount";
+import { useAnonymousAccount, type AnonymousAccount } from "../stores/anonymousStore";
 import {
   STARTER_MAX,
   STARTER_MIN,
@@ -28,10 +34,10 @@ import {
 } from "./icons/LoginIcons";
 import { ZTileLoader } from "./ZTileLoader";
 import { APP_VERSION } from "../version";
-import { copySecret } from "../utils/secretClipboard";
 import { secretFromFile } from "../utils/keyScan";
 import { detectSignerEnvironment } from "../utils/signerEnvironment";
 import KeyScanner from "./KeyScanner";
+import KeyBackup, { useKeyBackup, type BackupKeys } from "./KeyBackup";
 import "./LoginScreen.css";
 
 /** "← Back" label used by every step that returns to the previous screen. */
@@ -64,14 +70,10 @@ type LoginView =
   | "create-intro"
   | "create-keys"
   | "create-profile"
-  | "create-relays";
+  | "create-relays"
+  | "anonymous";
 
-interface GeneratedKeys {
-  nsec: string;
-  npub: string;
-  pubkey: string;
-  secretKeyHex: string;
-}
+type GeneratedKeys = BackupKeys & { pubkey: string };
 
 interface LoginScreenProps {
   onConnected: () => void;
@@ -124,31 +126,20 @@ export function LoginScreen({
   const [generatedKeys, setGeneratedKeys] = useState<GeneratedKeys | null>(
     null,
   );
-  const [showPrivateKey, setShowPrivateKey] = useState(false);
-  // How the new key has been saved so far. Any one of them unlocks the
-  // "I saved my key" checkbox, which is what unlocks finishing setup.
-  const [backupSaved, setBackupSaved] = useState<{
-    sheet?: boolean;
-    copy?: boolean;
-    encrypted?: boolean;
-  }>({});
-  const [savedConfirmed, setSavedConfirmed] = useState(false);
-  const [backupPassword, setBackupPassword] = useState("");
-  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState("");
-  const [isSavingSheet, setIsSavingSheet] = useState<
-    "sheet" | "encrypted" | null
-  >(null);
-  const [backupError, setBackupError] = useState<string | null>(null);
-  const anyBackupSaved = Boolean(
-    backupSaved.sheet || backupSaved.copy || backupSaved.encrypted,
-  );
   const [displayName, setDisplayName] = useState("");
+  // How the new key has been saved so far. Confirming that unlocks finishing setup.
+  const backup = useKeyBackup(generatedKeys, displayName);
+  const resetBackup = backup.reset;
   const [selectedRelays, setSelectedRelays] = useState<string[]>([]);
   const [isPublishingRelays, setIsPublishingRelays] = useState(false);
   const [relayPublishError, setRelayPublishError] = useState<string | null>(
     null,
   );
   const [bunkerUri, setBunkerUri] = useState("");
+  const savedAnonymous = useAnonymousAccount();
+  const [anonymousName, setAnonymousName] = useState("");
+  const [anonymousError, setAnonymousError] = useState<string | null>(null);
+  const [startingAnonymous, setStartingAnonymous] = useState(false);
   const [nsecInput, setNsecInput] = useState("");
   const [ncryptPassword, setNcryptPassword] = useState("");
   const [isDecrypting, setIsDecrypting] = useState(false);
@@ -170,7 +161,6 @@ export function LoginScreen({
   const [signerEnv, setSignerEnv] = useState(() => detectSignerEnvironment());
   const [showOtherSignInOptions, setShowOtherSignInOptions] = useState(false);
   const [keySignInOpen, setKeySignInOpen] = useState(false);
-  const [encryptedSheetOpen, setEncryptedSheetOpen] = useState(false);
 
   const privateKeyKind = classifyPrivateKeyInput(nsecInput);
   const starterPoolOrder = useMemo(
@@ -220,21 +210,48 @@ export function LoginScreen({
     setView("create-intro");
   }, []);
 
+  const startAnonymous = useCallback(() => {
+    setAnonymousName(randomAnonymousName());
+    setAnonymousError(null);
+    setView("anonymous");
+  }, []);
+
+  // A new account, or the one already on this device.
+  const handlePlayAnonymously = useCallback(
+    async (existing?: AnonymousAccount) => {
+      setAnonymousError(null);
+      setStartingAnonymous(true);
+      try {
+        const account = existing ?? savedAnonymous ?? createAnonymousAccount(anonymousName);
+        // Offline or slow relays don't stop the game: App retries until it's out.
+        await Promise.race([
+          publishAnonymousAccount(account).catch((err) =>
+            console.warn("[LoginScreen] Anonymous profile not published yet:", err),
+          ),
+          new Promise((resolve) => setTimeout(resolve, 6000)),
+        ]);
+        await connectWithPrivateKey(account.secretKeyHex);
+        onConnected();
+      } catch (err) {
+        setAnonymousError(
+          err instanceof Error ? err.message : "Couldn't start. Please try again.",
+        );
+      } finally {
+        setStartingAnonymous(false);
+      }
+    },
+    [anonymousName, savedAnonymous, connectWithPrivateKey, onConnected],
+  );
+
   const handleCreateAccount = useCallback(() => {
     const keys = generateKeypair();
     setGeneratedKeys(keys);
     setSelectedRelays(starterRelaysFor(keys.pubkey));
     setRelayPublishError(null);
     setIsPublishingRelays(false);
-    setBackupPassword("");
-    setBackupPasswordConfirm("");
-    setBackupError(null);
-    setBackupSaved({});
-    setSavedConfirmed(false);
-    setShowPrivateKey(false);
-    setEncryptedSheetOpen(false);
+    resetBackup();
     setView("create-profile");
-  }, [generateKeypair]);
+  }, [generateKeypair, resetBackup]);
 
   const handleKeyFound = useCallback((key: string) => {
     setNsecInput(key);
@@ -295,83 +312,6 @@ export function LoginScreen({
       );
     }
   }, [nsecInput, ncryptPassword, connectWithPrivateKey, onConnected]);
-
-  // The backup sheet code (PDF writer and QR encoder) loads on first use.
-  const downloadBackupSheet = useCallback(async () => {
-    if (!generatedKeys) return;
-    setBackupError(null);
-    setIsSavingSheet("sheet");
-    try {
-      const { buildBackupSheet, backupSheetFilename, saveBlob } = await import(
-        "../utils/backupSheet"
-      );
-      const blob = buildBackupSheet({
-        nsec: generatedKeys.nsec,
-        npub: generatedKeys.npub,
-        name: displayName,
-      });
-      if (await saveBlob(blob, backupSheetFilename(generatedKeys.npub, false))) {
-        setBackupSaved((prev) => ({ ...prev, sheet: true }));
-      }
-    } catch (err) {
-      setBackupError(
-        err instanceof Error ? err.message : "Couldn't create the backup sheet.",
-      );
-    } finally {
-      setIsSavingSheet(null);
-    }
-  }, [generatedKeys, displayName]);
-
-  const downloadEncryptedSheet = useCallback(async () => {
-    if (!generatedKeys) return;
-    setBackupError(null);
-    if (backupPassword.length < 8) {
-      setBackupError("Use a password with at least 8 characters.");
-      return;
-    }
-    if (backupPassword !== backupPasswordConfirm) {
-      setBackupError("The passwords don't match.");
-      return;
-    }
-    setIsSavingSheet("encrypted");
-    try {
-      // Let "Encrypting..." render before the slow, synchronous scrypt runs.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      const ncryptsec = encryptToNcryptsec(
-        generatedKeys.secretKeyHex,
-        backupPassword,
-      );
-      const { buildBackupSheet, backupSheetFilename, saveBlob } = await import(
-        "../utils/backupSheet"
-      );
-      const blob = buildBackupSheet({
-        ncryptsec,
-        npub: generatedKeys.npub,
-        name: displayName,
-      });
-      if (await saveBlob(blob, backupSheetFilename(generatedKeys.npub, true))) {
-        setBackupSaved((prev) => ({ ...prev, encrypted: true }));
-      }
-    } catch (err) {
-      setBackupError(
-        err instanceof Error ? err.message : "Couldn't encrypt the backup.",
-      );
-    } finally {
-      setIsSavingSheet(null);
-    }
-  }, [generatedKeys, backupPassword, backupPasswordConfirm, displayName]);
-
-  const copySecretKey = useCallback(async () => {
-    if (!generatedKeys) return;
-    try {
-      await copySecret(generatedKeys.nsec);
-      setBackupSaved((prev) => ({ ...prev, copy: true }));
-      setCopied("nsec");
-      setTimeout(() => setCopied(null), 2000);
-    } catch {
-      setBackupError("Couldn't copy. Show the key and copy it by hand.");
-    }
-  }, [generatedKeys]);
 
   const handleToggleStarterRelay = useCallback((url: string) => {
     setRelayPublishError(null);
@@ -542,12 +482,7 @@ export function LoginScreen({
   const resetToMain = useCallback(() => {
     setView("main");
     setGeneratedKeys(null);
-    setShowPrivateKey(false);
-    setBackupSaved({});
-    setSavedConfirmed(false);
-    setBackupPassword("");
-    setBackupPasswordConfirm("");
-    setBackupError(null);
+    resetBackup();
     setDisplayName("");
     setSelectedRelays([]);
     setIsPublishingRelays(false);
@@ -558,7 +493,6 @@ export function LoginScreen({
     setIsDecrypting(false);
     setNsecError(null);
     setKeySignInOpen(false);
-    setEncryptedSheetOpen(false);
     setNip46Waiting(false);
     setNostrConnectUri(null);
     nostrConnectSessionRef.current = null;
@@ -566,7 +500,7 @@ export function LoginScreen({
     if (timeoutRef.current) {
       clearInterval(timeoutRef.current);
     }
-  }, [cancelNostrConnect]);
+  }, [cancelNostrConnect, resetBackup]);
 
   const versionLink = onOpenAbout ? (
     <button
@@ -626,11 +560,23 @@ export function LoginScreen({
       >
         Create an account
       </button>
-      <p className="login-create-caption">
-        New to Nostr? Start here.
-        <br />
-        No email or phone number needed.
-      </p>
+      {anonymousError && view === "main" && (
+        <div className="login-error">{anonymousError}</div>
+      )}
+      <button
+        type="button"
+        className="login-btn-secondary login-anonymous-cta"
+        onClick={() =>
+          savedAnonymous ? void handlePlayAnonymously(savedAnonymous) : startAnonymous()
+        }
+        disabled={isConnecting || startingAnonymous}
+      >
+        {startingAnonymous
+          ? "Starting..."
+          : savedAnonymous
+            ? `Continue as ${savedAnonymous.name}`
+            : "Play anonymously"}
+      </button>
     </div>
   );
 
@@ -656,10 +602,7 @@ export function LoginScreen({
           {isConnecting ? (
             signerEnv.nip07ConnectingText
           ) : (
-            <>
-              {signerEnv.nip07Subtitle}{" "}
-              <span className="login-nowrap login-nip">(NIP-07)</span>
-            </>
+            signerEnv.nip07Subtitle
           )}
         </div>
       </div>
@@ -678,8 +621,7 @@ export function LoginScreen({
       <div className="login-option-content">
         <div className="login-option-title">Signer app</div>
         <div className="login-option-desc">
-          Amber, Primal, or another remote signer{" "}
-          <span className="login-nowrap login-nip">(NIP-46)</span>
+          Amber, Primal, and others
         </div>
       </div>
     </button>
@@ -828,7 +770,7 @@ export function LoginScreen({
 
   return (
     <div className="login-screen">
-      <div className={`login-card${view.startsWith("create-") ? " login-card--wide" : ""}`}>
+      <div className={`login-card${view.startsWith("create-") || view === "anonymous" ? " login-card--wide" : ""}`}>
         <img
           src="/assets/wwz_logo_stack.svg"
           alt="Words With Zaps"
@@ -1118,6 +1060,63 @@ export function LoginScreen({
           </div>
         )}
 
+        {/* Play anonymously: shows the exact profile before it's published */}
+        {view === "anonymous" && (
+          <div className="login-expanded">
+            <div className="login-expanded-header">
+              <span className="login-suboption-icon icon-blue">
+                <UserIcon />
+              </span>
+              <div className="login-option-title">Play anonymously</div>
+            </div>
+            <p className="login-intro-text">
+              Start a game now with a generated account. This is what other
+              players will see:
+            </p>
+            <div className="login-anon-card">
+              <img src="/assets/default-banner.png" alt="" className="login-anon-banner" />
+              <img src="/assets/default-avatar.png" alt="" className="login-anon-avatar" />
+              <div className="login-anon-name-row">
+                <span className="login-anon-name">{anonymousName}</span>
+                <button
+                  type="button"
+                  className="login-other-options-link"
+                  onClick={() => setAnonymousName(randomAnonymousName())}
+                  disabled={startingAnonymous}
+                >
+                  New name
+                </button>
+              </div>
+              <p className="login-anon-about">{ANONYMOUS_ABOUT}</p>
+            </div>
+            <ul className="login-intro-list">
+              <li>You can play anyone and share your moves.</li>
+              <li>Zaps, chat, and editing your profile need a regular account.</li>
+              <li>
+                The account lives only in this browser. You can keep it later
+                without losing your games.
+              </li>
+            </ul>
+            {anonymousError && <div className="login-error">{anonymousError}</div>}
+            <div className="login-btn-row">
+              <button
+                className="login-btn-secondary"
+                onClick={resetToMain}
+                disabled={startingAnonymous}
+              >
+                <BackLabel />
+              </button>
+              <button
+                className="login-btn"
+                onClick={() => void handlePlayAnonymously()}
+                disabled={startingAnonymous}
+              >
+                {startingAnonymous ? "Starting..." : "Start playing"}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Sign in with ncryptsec (recommended) or nsec (discouraged), or create new keys */}
         {/* Create Account - Step 1: what a key is */}
         {view === "create-intro" && (
@@ -1219,128 +1218,11 @@ export function LoginScreen({
               backup is the only way back into your account.
             </p>
 
-            {backupError && <div className="login-error">{backupError}</div>}
             {relayPublishError && (
               <div className="login-error">{relayPublishError}</div>
             )}
 
-            <button
-              className={`login-backup-btn${backupSaved.sheet ? " downloaded" : ""}`}
-              onClick={downloadBackupSheet}
-              disabled={isSavingSheet !== null}
-            >
-              {isSavingSheet === "sheet"
-                ? "Preparing..."
-                : backupSaved.sheet
-                  ? "✓ Backup sheet saved"
-                  : "Download backup sheet (PDF)"}
-            </button>
-            <p className="login-backup-caption">
-              One page with your key and a QR code. Print it, or keep the file
-              somewhere private.
-            </p>
-
-            <div className="login-key-section">
-              <div className="login-key-label">
-                <span>Or copy your secret key</span>
-                <button
-                  className="login-key-toggle"
-                  onClick={() => setShowPrivateKey(!showPrivateKey)}
-                >
-                  {showPrivateKey ? "Hide" : "Show"}
-                </button>
-              </div>
-              <div
-                className={`login-key-box ${showPrivateKey ? "" : "masked"}`}
-              >
-                {showPrivateKey
-                  ? generatedKeys.nsec
-                  : "••••••••••••••••••••••••••••••••••••••••••••••••"}
-                <button className="login-key-copy" onClick={copySecretKey}>
-                  {copied === "nsec" ? "✓" : "Copy"}
-                </button>
-              </div>
-              <p className="login-backup-caption">
-                {backupSaved.copy
-                  ? "Copied. Paste it into a password manager. Your clipboard clears in 60 seconds."
-                  : "Paste it into a password manager. Never send it by email or chat."}
-              </p>
-            </div>
-
-            <details className="login-advanced" open={encryptedSheetOpen}>
-              <summary
-                onClick={(e) => {
-                  e.preventDefault();
-                  setEncryptedSheetOpen((prev) => !prev);
-                }}
-              >
-                <span>
-                  Or save a <span className="login-nowrap">password-protected</span>{" "}
-                  encrypted sheet{" "}
-                  <span className="login-nowrap login-nip">(ncryptsec)</span>
-                </span>
-              </summary>
-              {encryptedSheetOpen && (
-                <>
-                  <p className="login-backup-caption">
-                    Locks your key with a password, so the sheet is safe to
-                    store anywhere. You&apos;ll need both the sheet and the
-                    password to sign in, and not every Nostr app accepts it.
-                  </p>
-                  <input
-                    type="password"
-                    className="login-input login-input-compact"
-                    placeholder="Choose a password (8+ characters)"
-                    autoComplete="new-password"
-                    value={backupPassword}
-                    onChange={(e) => {
-                      setBackupPassword(e.target.value);
-                      setBackupError(null);
-                    }}
-                    disabled={isSavingSheet !== null}
-                  />
-                  <input
-                    type="password"
-                    className="login-input login-input-compact"
-                    placeholder="Type it again"
-                    autoComplete="new-password"
-                    value={backupPasswordConfirm}
-                    onChange={(e) => {
-                      setBackupPasswordConfirm(e.target.value);
-                      setBackupError(null);
-                    }}
-                    disabled={isSavingSheet !== null}
-                  />
-                  <button
-                    className={`login-btn-secondary login-encrypted-btn${backupSaved.encrypted ? " saved" : ""}`}
-                    onClick={downloadEncryptedSheet}
-                    disabled={
-                      !backupPassword ||
-                      !backupPasswordConfirm ||
-                      isSavingSheet !== null
-                    }
-                  >
-                    {isSavingSheet === "encrypted"
-                      ? "Encrypting..."
-                      : backupSaved.encrypted
-                        ? "✓ Encrypted sheet saved"
-                        : "Download encrypted sheet"}
-                  </button>
-                </>
-              )}
-            </details>
-
-            <label
-              className={`login-check${anyBackupSaved ? "" : " disabled"}`}
-            >
-              <input
-                type="checkbox"
-                checked={savedConfirmed}
-                disabled={!anyBackupSaved}
-                onChange={(e) => setSavedConfirmed(e.target.checked)}
-              />
-              <span>I saved my key somewhere safe</span>
-            </label>
+            <KeyBackup backup={backup} />
 
             <p className="login-signer-tip">
               Later, you can move your key into a signer like{" "}
@@ -1370,7 +1252,7 @@ export function LoginScreen({
                 className="login-btn"
                 onClick={handlePublishAndFinishCreate}
                 disabled={
-                  !savedConfirmed ||
+                  !backup.confirmed ||
                   selectedRelays.length < STARTER_MIN ||
                   isPublishingRelays ||
                   isConnecting
@@ -1393,7 +1275,7 @@ export function LoginScreen({
               >
                 Choose relays ({selectedRelays.length})
               </button>
-              {relayPublishError && savedConfirmed && (
+              {relayPublishError && backup.confirmed && (
                 <button
                   type="button"
                   className="login-other-options-link"

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useWallet } from "../hooks/useWallet";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import AmountInput from "./AmountInput";
@@ -26,6 +26,9 @@ import {
 } from "../wallet/nwc";
 import {
   getSparkLightningAddress,
+  getSparkState,
+  isSparkInitialized,
+  subscribeToSparkState,
   checkLightningAddressAvailable,
   registerLightningAddress,
   deleteLightningAddress,
@@ -37,7 +40,11 @@ import {
   type ParsedSparkInputSummary,
 } from "../wallet/spark";
 import { loadMnemonic } from "../wallet/spark/storage";
-import { getLightningAddress, getTransactionHistory } from "../wallet/walletManager";
+import {
+  getLightningAddress,
+  getTransactionHistory,
+  getWalletStoreState,
+} from "../wallet/walletManager";
 import {
   enrichTransactionsWithZapReceipts,
   formatWalletCounterparty,
@@ -88,6 +95,11 @@ import Shimmer from "./motion/Shimmer";
 import ZapKindBadge from "./ZapKindBadge";
 import { opponentsOf, zapKindOf } from "../utils/zapKind";
 
+/** How often the list is read again while a first sync is bringing payments in. */
+const HISTORY_POLL_MS = 3000;
+const readSparkHistorySync = () => getSparkState().historySync;
+const readSparkHistoryVersion = () => getSparkState().historyVersion;
+
 interface WalletSettingsProps {
   onClose: () => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
@@ -114,6 +126,10 @@ interface WalletOptionCardProps {
   onClick: () => void;
   disabled?: boolean;
 }
+
+/** The signer declined to encrypt the connection string for this browser. */
+const NWC_NOT_SAVED =
+  "NWC wallet connected for this session only. Your signer didn't encrypt it, so it wasn't saved in this browser.";
 
 function WalletOptionCard({
   icon,
@@ -897,7 +913,7 @@ function FundsView({
               </div>
               <button
                 type="button"
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 style={{ width: "100%", marginTop: "12px" }}
                 onClick={() => {
                   setInvoice(null);
@@ -1006,7 +1022,7 @@ function FundsView({
 
           <div className="wallet-actions">
             <button
-              className="wallet-btn secondary"
+              className="wallet-btn-small wallet-history-retry"
               onClick={handleSubBack}
               disabled={loading}
             >
@@ -1116,6 +1132,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
   // Transaction history state
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [enrichingZaps, setEnrichingZaps] = useState(false);
   const [hasMoreTransactions, setHasMoreTransactions] = useState(false);
@@ -1129,6 +1146,15 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [backupCalloutDismissed, setBackupCalloutDismissed] = useState(false);
   const [refreshingWallet, setRefreshingWallet] = useState(false);
   const loadingTxRef = useRef<string | null>(null);
+  /** The payments changed during a load, so load once more after it. */
+  const reloadOwedRef = useRef(false);
+  const refreshHistoryRef = useRef<() => Promise<void>>(async () => {});
+  /** Payments are on screen that haven't been matched to zaps yet. */
+  const enrichOwedRef = useRef(false);
+  const transactionsRef = useRef(transactions);
+  transactionsRef.current = transactions;
+  const sparkHistorySync = useSyncExternalStore(subscribeToSparkState, readSparkHistorySync);
+  const sparkHistoryVersion = useSyncExternalStore(subscribeToSparkState, readSparkHistoryVersion);
   const enrichmentGenRef = useRef(0);
   const inFlightProfilesRef = useRef<Set<string>>(new Set());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1185,6 +1211,13 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [lnAddressToDelete, setLnAddressToDelete] = useState(false);
   const balanceKnown = state.balance !== undefined && state.balance !== null;
+  const walletUnreachable = !balanceKnown && Boolean(state.unreachable);
+  // Some NWC connections can't tell their balance; those aren't waiting on it.
+  const walletSyncing =
+    !balanceKnown &&
+    !walletUnreachable &&
+    (activeWallet?.kind === WalletKind.SPARK ||
+      (activeWallet?.kind === WalletKind.NWC && nwcCapabilities.balance));
 
   useEffect(() => {
     setSparkLnAddress(sparkLightningAddress);
@@ -1221,6 +1254,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const isBCActive = !activeWallet && bitcoinConnectConnected;
   const isNwcActive = activeWallet?.kind === WalletKind.NWC;
   const isSparkActive = activeWallet?.kind === WalletKind.SPARK;
+  const historySyncing = isSparkActive && sparkHistorySync === "syncing";
+  const historySyncFailed = isSparkActive && sparkHistorySync === "failed";
   const hasConnectedWallet = Boolean(activeWallet || bitcoinConnectConnected);
   const canShowHistory =
     isSparkActive ||
@@ -1236,6 +1271,37 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const activeWalletKey = activeWallet?.id || (bitcoinConnectConnected ? "bc" : "");
   const activeWalletKeyRef = useRef(activeWalletKey);
   activeWalletKeyRef.current = activeWalletKey;
+
+  // Match payments to kind 9735 zap receipts from relays in the background, so
+  // history renders immediately and pfps/handles/messages fill in live.
+  const enrichFromRelays = useCallback((list: Transaction[], forceRefresh: boolean) => {
+    const myPubkey = getCurrentUser()?.pubkey;
+    if (!myPubkey || list.length === 0) return;
+    enrichOwedRef.current = false;
+    const gen = ++enrichmentGenRef.current;
+    setEnrichingZaps(true);
+    enrichTransactionsWithZapReceipts(myPubkey, list, { forceRefresh })
+      .then((enriched) => {
+        if (gen !== enrichmentGenRef.current) return;
+        const byId = new Map(enriched.map((t) => [t.id, t]));
+        setTransactions((prev) =>
+          prev.map((tx) => {
+            const next = byId.get(tx.id);
+            if (!next) return tx;
+            return {
+              ...tx,
+              zapPubkey: tx.zapPubkey || next.zapPubkey,
+              zapComment: tx.zapComment || next.zapComment,
+              zapGameId: tx.zapGameId || next.zapGameId,
+            };
+          }),
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (gen === enrichmentGenRef.current) setEnrichingZaps(false);
+      });
+  }, []);
 
   // Load transactions (and progressively enrich with Nostr kind 9735 zap receipts)
   const loadTransactions = useCallback(
@@ -1254,6 +1320,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           offset,
         });
         if (stale()) return;
+        setHistoryFailed(Boolean(result.failed));
+        if (result.failed) return; // keep what's already shown
         if (reset) {
           setTransactions(result.transactions);
         } else {
@@ -1265,49 +1333,68 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         }
         setHasMoreTransactions(result.hasMore);
 
-        // Enrich with kind 9735 zap receipts from relays in the background so
-        // history renders immediately and pfps/handles/messages fill in live.
-        const myPubkey = getCurrentUser()?.pubkey;
-        if (myPubkey && result.transactions.length > 0) {
-          const gen = ++enrichmentGenRef.current;
-          setEnrichingZaps(true);
-          enrichTransactionsWithZapReceipts(myPubkey, result.transactions, {
-            forceRefresh: forceRefreshReceipts,
-          })
-            .then((enriched) => {
-              if (gen !== enrichmentGenRef.current) return;
-              const byId = new Map(enriched.map((t) => [t.id, t]));
-              setTransactions((prev) =>
-                prev.map((tx) => {
-                  const next = byId.get(tx.id);
-                  if (!next) return tx;
-                  return {
-                    ...tx,
-                    zapPubkey: tx.zapPubkey || next.zapPubkey,
-                    zapComment: tx.zapComment || next.zapComment,
-                    zapGameId: tx.zapGameId || next.zapGameId,
-                  };
-                }),
-              );
-            })
-            .catch(() => {})
-            .finally(() => {
-              if (gen === enrichmentGenRef.current) {
-                setEnrichingZaps(false);
-              }
-            });
-        }
+        enrichFromRelays(result.transactions, forceRefreshReceipts);
       } catch (e) {
         console.error("Failed to load transactions:", e);
       } finally {
         if (loadingTxRef.current === walletKey) {
           loadingTxRef.current = null;
           setLoadingTransactions(false);
+          if (reloadOwedRef.current) void refreshHistoryRef.current();
         }
       }
     },
-    [transactions.length],
+    [transactions.length, enrichFromRelays],
   );
+
+  // Read the history again in place: everything already listed stays, with its
+  // zap details, and new payments join it. Only for a Spark wallet that is
+  // already open: this runs by itself, so it must never reconnect one, which
+  // can put a request in front of the player's signer.
+  const refreshHistory = useCallback(async () => {
+    const walletKey = activeWalletKeyRef.current;
+    if (loadingTxRef.current === walletKey) {
+      reloadOwedRef.current = true;
+      return;
+    }
+    loadingTxRef.current = walletKey;
+    try {
+      do {
+        reloadOwedRef.current = false;
+        if (!isSparkInitialized()) return;
+        const shown = transactionsRef.current;
+        const result = await getTransactionHistory({
+          limit: Math.max(TRANSACTIONS_PER_PAGE, shown.length),
+        });
+        if (activeWalletKeyRef.current !== walletKey) return;
+        if (result.failed) return; // keep what's already shown
+        setHistoryFailed(false);
+        const before = new Map(transactionsRef.current.map((t) => [t.id, t]));
+        const next = result.transactions.map((tx) => {
+          const old = before.get(tx.id);
+          if (!old) return tx;
+          return {
+            ...tx,
+            zapPubkey: tx.zapPubkey || old.zapPubkey,
+            zapComment: tx.zapComment || old.zapComment,
+            zapGameId: tx.zapGameId || old.zapGameId,
+          };
+        });
+        if (next.some((tx) => !before.has(tx.id))) enrichOwedRef.current = true;
+        setTransactions(next);
+        setHasMoreTransactions(result.hasMore);
+        // Match zaps once the payments are all in, not on every page of them.
+        if (enrichOwedRef.current && getSparkState().historySync !== "syncing") {
+          enrichFromRelays(next, false);
+        }
+      } while (reloadOwedRef.current);
+    } catch (e) {
+      console.error("Failed to refresh transactions:", e);
+    } finally {
+      if (loadingTxRef.current === walletKey) loadingTxRef.current = null;
+    }
+  }, [enrichFromRelays]);
+  refreshHistoryRef.current = refreshHistory;
 
   // Auto-load history whenever the wallet home view is active with a connected wallet
   const shownWalletKeyRef = useRef(activeWalletKey);
@@ -1316,6 +1403,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       shownWalletKeyRef.current = activeWalletKey;
       enrichmentGenRef.current++;
       setEnrichingZaps(false);
+      setHistoryFailed(false);
       setTransactions([]);
       setHasMoreTransactions(false);
       setExpandedTxId(null);
@@ -1331,6 +1419,18 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setHasMoreTransactions(false);
     }
   }, [view, activeWalletKey, canShowHistory]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Spark downloads its payments after it opens, and new ones arrive while
+  // this is open. Follow both.
+  const followSparkHistory = isSparkActive && view === "main";
+  useEffect(() => {
+    if (followSparkHistory) void refreshHistory();
+  }, [followSparkHistory, sparkHistoryVersion, sparkHistorySync, refreshHistory]);
+  useEffect(() => {
+    if (!followSparkHistory || !historySyncing) return;
+    const timer = window.setInterval(() => void refreshHistory(), HISTORY_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [followSparkHistory, historySyncing, refreshHistory]);
 
   // Hydrate cached profiles immediately, then fetch missing profiles for zap transactions
   useEffect(() => {
@@ -1887,9 +1987,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoading(true);
       setLoadingAction("connecting-nwc");
       setError(null);
-      await connectNwcWallet(trimmed);
+      const { saved } = await connectNwcWallet(trimmed);
       setNwcUriInput("");
-      setBackupStatus("NWC wallet connected");
+      setBackupStatus(saved ? "NWC wallet connected" : NWC_NOT_SAVED);
       onToast?.("NWC wallet connected", "success");
       setView("main");
       if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
@@ -1909,8 +2009,13 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoading(true);
       setLoadingAction(`restoring-nwc:${backup.id}`);
       setError(null);
-      await connectNwcWallet(backup.uri, { name: backup.walletName });
-      setBackupStatus(`NWC wallet restored from ${backup.sourceApp}`);
+      const { saved } = await connectNwcWallet(backup.uri, {
+        name: backup.walletName,
+        ciphertext: backup.ciphertext,
+      });
+      setBackupStatus(
+        saved ? `NWC wallet restored from ${backup.sourceApp}` : NWC_NOT_SAVED,
+      );
       onToast?.(`Restored NWC wallet from ${backup.sourceApp}`, "success");
       setView("main");
       if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
@@ -1991,8 +2096,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       ]);
       if (balance !== null) {
         onToast?.("Wallet synced", "success");
+      } else if (getWalletStoreState().unreachable) {
+        onToast?.("Couldn't reach your wallet", "error");
       } else {
-        onToast?.("Balance sync failed", "error");
+        onToast?.("Still syncing your wallet", "info");
       }
     } finally {
       setRefreshingWallet(false);
@@ -2190,7 +2297,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
           <div className="wallet-actions" style={{ marginTop: "20px" }}>
             <button
-              className="wallet-btn secondary"
+              className="wallet-btn-small wallet-history-retry"
               onClick={() => {
                 setWalletToRemove(null);
                 setClearFromBrowser(true);
@@ -2230,7 +2337,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           {error && <div className="wallet-error">{error}</div>}
           <div className="wallet-actions" style={{ marginTop: "20px" }}>
             <button
-              className="wallet-btn secondary"
+              className="wallet-btn-small wallet-history-retry"
               onClick={() => {
                 setAddressOffer(null);
                 setError(null);
@@ -2600,276 +2707,331 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 </div>
               )}
 
-              <div className="wallet-activity-section">
-                <div className="wallet-activity-header">
-                  <h3>Activity</h3>
-                  {enrichingZaps && (
-                    <span className="wallet-activity-syncing">
-                      Syncing zaps&hellip;
-                    </span>
-                  )}
+              {walletUnreachable ? (
+                <div className="wallet-unreachable" role="alert">
+                  <p className="wallet-unreachable-title">
+                    Couldn&apos;t reach your wallet
+                  </p>
+                  <p>Check your connection and try again.</p>
+                  <div className="wallet-unreachable-actions">
+                    <button
+                      type="button"
+                      className="wallet-btn-small primary"
+                      onClick={() => void handleRefreshAll()}
+                      disabled={refreshingWallet}
+                    >
+                      {refreshingWallet ? "Trying…" : "Try again"}
+                    </button>
+                    <button
+                      type="button"
+                      className="wallet-btn-small"
+                      onClick={() => setView("settings")}
+                    >
+                      Switch wallet
+                    </button>
+                  </div>
                 </div>
+              ) : (
+                walletSyncing && (
+                  <p className="wallet-empty" role="status">
+                    <Shimmer text="Syncing your wallet..." />
+                  </p>
+                )
+              )}
 
-                {!canShowHistory ? (
-                  <p className="wallet-empty">
-                    Transaction history isn&apos;t available for this wallet
-                    connection.
-                  </p>
-                ) : loadingTransactions && transactions.length === 0 ? (
-                  <p className="wallet-empty">
-                    <Shimmer text="Loading activity..." />
-                  </p>
-                ) : transactions.length === 0 ? (
-                  <p className="wallet-empty">No transactions yet</p>
-                ) : (
-                  <div className="transactions-list">
-                    {transactions.map((tx) => {
-                      const zapProfile = tx.zapPubkey
-                        ? zapProfiles.get(tx.zapPubkey)
-                        : undefined;
-                      const counterparty = tx.zapPubkey
-                        ? formatWalletCounterparty(zapProfile, tx.zapPubkey)
-                        : null;
-                      // An auto-converted token leg is a swap inside your own
-                      // wallet (sats to USDB or back), not money in or out.
-                      const isSwap = Boolean(tx.isSwap);
-                      const unit =
-                        tx.asset === "token"
-                          ? tx.tokenTicker || "token"
-                          : "sats";
-                      const swapTitle = isSwap
-                        ? tx.type === "incoming"
-                          ? `Swapped to ${unit}`
-                          : `Swapped from ${unit}`
-                        : undefined;
-                      const tokenTitle =
-                        tx.asset === "token"
-                          ? `${tx.tokenTicker || "Token"} ${tx.type === "incoming" ? "received" : "sent"}`
+              {/* Nothing is known about activity until the wallet answers. */}
+              {(transactions.length > 0 || (!walletUnreachable && !walletSyncing)) && (
+                <div className="wallet-activity-section">
+                  <div className="wallet-activity-header">
+                    <h3>Activity</h3>
+                    {transactions.length > 0 && historySyncing ? (
+                      <span className="wallet-activity-syncing" role="status">
+                        Syncing history, oldest first&hellip;
+                      </span>
+                    ) : transactions.length > 0 && historySyncFailed ? (
+                      <span className="wallet-activity-syncing" role="status">
+                        Some activity may be missing
+                      </span>
+                    ) : enrichingZaps ? (
+                      <span className="wallet-activity-syncing">
+                        Syncing zaps&hellip;
+                      </span>
+                    ) : null}
+                  </div>
+  
+                  {!canShowHistory ? (
+                    <p className="wallet-empty">
+                      Transaction history isn&apos;t available for this wallet
+                      connection.
+                    </p>
+                  ) : transactions.length === 0 && (loadingTransactions || (historySyncing && !historyFailed)) ? (
+                    <p className="wallet-empty">
+                      <Shimmer text="Loading activity..." />
+                    </p>
+                  ) : transactions.length === 0 && (historyFailed || historySyncFailed) ? (
+                    <div className="wallet-empty" role="alert">
+                      <p>Couldn&apos;t load your activity.</p>
+                      <button
+                        type="button"
+                        className="wallet-btn-small wallet-history-retry"
+                        onClick={() => void handleRefreshAll()}
+                        disabled={refreshingWallet}
+                      >
+                        {refreshingWallet ? "Trying…" : "Try again"}
+                      </button>
+                    </div>
+                  ) : transactions.length === 0 ? (
+                    <p className="wallet-empty">No transactions yet</p>
+                  ) : (
+                    <div className="transactions-list">
+                      {transactions.map((tx) => {
+                        const zapProfile = tx.zapPubkey
+                          ? zapProfiles.get(tx.zapPubkey)
                           : undefined;
-                      const rawComment = tx.zapComment?.trim() || "";
-                      const rawDesc = sanitizeDescription(tx.description) || "";
-                      const messageText =
-                        rawComment ||
-                        (rawDesc && rawDesc !== tx.lnAddress ? rawDesc : "");
-                      const zapKind = tx.zapGameId
-                        ? "game"
-                        : tx.zapPubkey && tx.type === "incoming"
-                          ? zapKindOf(
-                              { gameId: tx.zapGameId, pubkey: tx.zapPubkey },
-                              opponents,
-                            )
-                          : "other";
-                      const isExpanded = expandedTxId === tx.id;
-                      const fallbackTitle =
-                        tx.lnAddress ||
-                        swapTitle ||
-                        tokenTitle ||
-                        (tx.type === "incoming" ? "Received" : "Sent");
-
-                      return (
-                        <div
-                          key={tx.id}
-                          className={`transaction-item${isExpanded ? " expanded" : ""}`}
-                          onClick={() =>
-                            setExpandedTxId(isExpanded ? null : tx.id)
-                          }
-                        >
-                          <div className="transaction-row-main">
-                            <div className="transaction-icon">
-                              {tx.zapPubkey ? (
-                                <button
-                                  type="button"
-                                  className="tx-avatar-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setProfileFor(tx.zapPubkey!);
-                                  }}
-                                  title={`View ${counterparty?.primary || "profile"}`}
-                                  aria-label={`View ${counterparty?.primary || "profile"}`}
-                                >
-                                  <UserAvatar
-                                    src={zapProfile?.picture}
-                                    alt={counterparty?.primary || ""}
-                                    className="tx-avatar"
-                                  />
-                                  <span
-                                    className={`tx-dir-badge ${tx.type === "incoming" ? "in" : "out"}`}
-                                    aria-hidden="true"
+                        const counterparty = tx.zapPubkey
+                          ? formatWalletCounterparty(zapProfile, tx.zapPubkey)
+                          : null;
+                        // An auto-converted token leg is a swap inside your own
+                        // wallet (sats to USDB or back), not money in or out.
+                        const isSwap = Boolean(tx.isSwap);
+                        const unit =
+                          tx.asset === "token"
+                            ? tx.tokenTicker || "token"
+                            : "sats";
+                        const swapTitle = isSwap
+                          ? tx.type === "incoming"
+                            ? `Swapped to ${unit}`
+                            : `Swapped from ${unit}`
+                          : undefined;
+                        const tokenTitle =
+                          tx.asset === "token"
+                            ? `${tx.tokenTicker || "Token"} ${tx.type === "incoming" ? "received" : "sent"}`
+                            : undefined;
+                        const rawComment = tx.zapComment?.trim() || "";
+                        const rawDesc = sanitizeDescription(tx.description) || "";
+                        const messageText =
+                          rawComment ||
+                          (rawDesc && rawDesc !== tx.lnAddress ? rawDesc : "");
+                        const zapKind = tx.zapGameId
+                          ? "game"
+                          : tx.zapPubkey && tx.type === "incoming"
+                            ? zapKindOf(
+                                { gameId: tx.zapGameId, pubkey: tx.zapPubkey },
+                                opponents,
+                              )
+                            : "other";
+                        const isExpanded = expandedTxId === tx.id;
+                        const fallbackTitle =
+                          tx.lnAddress ||
+                          swapTitle ||
+                          tokenTitle ||
+                          (tx.type === "incoming" ? "Received" : "Sent");
+  
+                        return (
+                          <div
+                            key={tx.id}
+                            className={`transaction-item${isExpanded ? " expanded" : ""}`}
+                            onClick={() =>
+                              setExpandedTxId(isExpanded ? null : tx.id)
+                            }
+                          >
+                            <div className="transaction-row-main">
+                              <div className="transaction-icon">
+                                {tx.zapPubkey ? (
+                                  <button
+                                    type="button"
+                                    className="tx-avatar-btn"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setProfileFor(tx.zapPubkey!);
+                                    }}
+                                    title={`View ${counterparty?.primary || "profile"}`}
+                                    aria-label={`View ${counterparty?.primary || "profile"}`}
                                   >
-                                    {tx.type === "incoming" ? (
-                                      <TbArrowDownLeft />
-                                    ) : (
-                                      <TbArrowUpRight />
-                                    )}
+                                    <UserAvatar
+                                      src={zapProfile?.picture}
+                                      alt={counterparty?.primary || ""}
+                                      className="tx-avatar"
+                                    />
+                                    <span
+                                      className={`tx-dir-badge ${tx.type === "incoming" ? "in" : "out"}`}
+                                      aria-hidden="true"
+                                    >
+                                      {tx.type === "incoming" ? (
+                                        <TbArrowDownLeft />
+                                      ) : (
+                                        <TbArrowUpRight />
+                                      )}
+                                    </span>
+                                  </button>
+                                ) : isSwap ? (
+                                  <span className="tx-swap" aria-label="Swap">
+                                    ⇄
                                   </span>
-                                </button>
-                              ) : isSwap ? (
-                                <span className="tx-swap" aria-label="Swap">
-                                  ⇄
+                                ) : tx.type === "incoming" ? (
+                                  <span
+                                    className="tx-incoming"
+                                    aria-label="Received"
+                                  >
+                                    <TbArrowDownLeft />
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="tx-outgoing"
+                                    aria-label="Sent"
+                                  >
+                                    <TbArrowUpRight />
+                                  </span>
+                                )}
+                              </div>
+  
+                              <div className="transaction-info">
+                                <div className="transaction-header-line">
+                                  {tx.zapPubkey && counterparty ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="transaction-name-btn"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setProfileFor(tx.zapPubkey!);
+                                        }}
+                                      >
+                                        {counterparty.primary}
+                                      </button>
+                                      {counterparty.handle && (
+                                        <span
+                                          className="transaction-handle"
+                                          title={counterparty.handle}
+                                        >
+                                          {counterparty.handle}
+                                        </span>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className="transaction-title">
+                                      {fallbackTitle}
+                                    </span>
+                                  )}
+                                </div>
+  
+                                {messageText ? (
+                                  <span
+                                    className={`transaction-zap-message${rawComment ? " is-zap-comment" : ""}${isExpanded ? " is-expanded" : ""}`}
+                                  >
+                                    <PaymentMessage
+                                      text={messageText}
+                                      links={isExpanded}
+                                    />
+                                  </span>
+                                ) : tx.zapPubkey ? (
+                                  <span className="transaction-zap-fallback">
+                                    {tx.type === "incoming"
+                                      ? "Zapped you"
+                                      : "You zapped"}
+                                  </span>
+                                ) : null}
+  
+                                <span className="transaction-date">
+                                  <span>{formatTxTime(tx.timestamp)}</span>
+                                  <ZapKindBadge kind={zapKind} />
+                                  {tx.conversionNote && (
+                                    <span
+                                      className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}
+                                    >
+                                      {tx.conversionNote}
+                                    </span>
+                                  )}
                                 </span>
-                              ) : tx.type === "incoming" ? (
+                              </div>
+  
+                              <div className="transaction-amount">
                                 <span
-                                  className="tx-incoming"
-                                  aria-label="Received"
+                                  className={
+                                    isSwap
+                                      ? "amount-swap"
+                                      : tx.type === "incoming"
+                                        ? "amount-incoming"
+                                        : "amount-outgoing"
+                                  }
                                 >
-                                  <TbArrowDownLeft />
+                                  {hideBalance
+                                    ? "•••"
+                                    : `${isSwap ? "" : tx.type === "incoming" ? "+" : "-"}${
+                                        tx.asset === "token" &&
+                                        tx.tokenAmountFormatted
+                                          ? formatTokenTx(tx)
+                                          : `${tx.amountSats.toLocaleString()} sats`
+                                      }`}
                                 </span>
-                              ) : (
-                                <span
-                                  className="tx-outgoing"
-                                  aria-label="Sent"
-                                >
-                                  <TbArrowUpRight />
-                                </span>
-                              )}
+                                {!hideBalance &&
+                                  tx.asset === "token" &&
+                                  tx.tokenAmountFormatted && (
+                                    <span
+                                      className="transaction-unit"
+                                      title={`${tx.tokenAmountFormatted} ${tx.tokenTicker || ""}`.trim()}
+                                    >
+                                      {tx.tokenTicker || "Token"}
+                                    </span>
+                                  )}
+                                {!hideBalance &&
+                                  tx.feesSats !== undefined &&
+                                  tx.feesSats > 0 && (
+                                    <span className="transaction-fee">
+                                      Fee: {tx.feesSats} sats
+                                    </span>
+                                  )}
+                              </div>
                             </div>
-
-                            <div className="transaction-info">
-                              <div className="transaction-header-line">
-                                {tx.zapPubkey && counterparty ? (
-                                  <>
+  
+                            {isExpanded && (
+                              <div className="transaction-details">
+                                <div className="transaction-detail-meta">
+                                  <span>
+                                    {new Date(
+                                      tx.timestamp * 1000,
+                                    ).toLocaleString()}
+                                  </span>
+                                  {!hideBalance &&
+                                    tx.feesSats !== undefined &&
+                                    tx.feesSats > 0 && (
+                                      <span>Fee: {tx.feesSats} sats</span>
+                                    )}
+                                </div>
+                                <TransactionFields tx={tx} />
+                                {tx.zapPubkey && (
+                                  <div className="transaction-detail-actions">
                                     <button
                                       type="button"
-                                      className="transaction-name-btn"
+                                      className="wallet-btn-small"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setProfileFor(tx.zapPubkey!);
                                       }}
                                     >
-                                      {counterparty.primary}
+                                      View Profile
                                     </button>
-                                    {counterparty.handle && (
-                                      <span
-                                        className="transaction-handle"
-                                        title={counterparty.handle}
-                                      >
-                                        {counterparty.handle}
-                                      </span>
-                                    )}
-                                  </>
-                                ) : (
-                                  <span className="transaction-title">
-                                    {fallbackTitle}
-                                  </span>
+                                  </div>
                                 )}
                               </div>
-
-                              {messageText ? (
-                                <span
-                                  className={`transaction-zap-message${rawComment ? " is-zap-comment" : ""}${isExpanded ? " is-expanded" : ""}`}
-                                >
-                                  <PaymentMessage
-                                    text={messageText}
-                                    links={isExpanded}
-                                  />
-                                </span>
-                              ) : tx.zapPubkey ? (
-                                <span className="transaction-zap-fallback">
-                                  {tx.type === "incoming"
-                                    ? "Zapped you"
-                                    : "You zapped"}
-                                </span>
-                              ) : null}
-
-                              <span className="transaction-date">
-                                <span>{formatTxTime(tx.timestamp)}</span>
-                                <ZapKindBadge kind={zapKind} />
-                                {tx.conversionNote && (
-                                  <span
-                                    className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}
-                                  >
-                                    {tx.conversionNote}
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-
-                            <div className="transaction-amount">
-                              <span
-                                className={
-                                  isSwap
-                                    ? "amount-swap"
-                                    : tx.type === "incoming"
-                                      ? "amount-incoming"
-                                      : "amount-outgoing"
-                                }
-                              >
-                                {hideBalance
-                                  ? "•••"
-                                  : `${isSwap ? "" : tx.type === "incoming" ? "+" : "-"}${
-                                      tx.asset === "token" &&
-                                      tx.tokenAmountFormatted
-                                        ? formatTokenTx(tx)
-                                        : `${tx.amountSats.toLocaleString()} sats`
-                                    }`}
-                              </span>
-                              {!hideBalance &&
-                                tx.asset === "token" &&
-                                tx.tokenAmountFormatted && (
-                                  <span
-                                    className="transaction-unit"
-                                    title={`${tx.tokenAmountFormatted} ${tx.tokenTicker || ""}`.trim()}
-                                  >
-                                    {tx.tokenTicker || "Token"}
-                                  </span>
-                                )}
-                              {!hideBalance &&
-                                tx.feesSats !== undefined &&
-                                tx.feesSats > 0 && (
-                                  <span className="transaction-fee">
-                                    Fee: {tx.feesSats} sats
-                                  </span>
-                                )}
-                            </div>
+                            )}
                           </div>
-
-                          {isExpanded && (
-                            <div className="transaction-details">
-                              <div className="transaction-detail-meta">
-                                <span>
-                                  {new Date(
-                                    tx.timestamp * 1000,
-                                  ).toLocaleString()}
-                                </span>
-                                {!hideBalance &&
-                                  tx.feesSats !== undefined &&
-                                  tx.feesSats > 0 && (
-                                    <span>Fee: {tx.feesSats} sats</span>
-                                  )}
-                              </div>
-                              <TransactionFields tx={tx} />
-                              {tx.zapPubkey && (
-                                <div className="transaction-detail-actions">
-                                  <button
-                                    type="button"
-                                    className="wallet-btn-small"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setProfileFor(tx.zapPubkey!);
-                                    }}
-                                  >
-                                    View Profile
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                    {hasMoreTransactions && (
-                      <button
-                        type="button"
-                        className="wallet-btn secondary load-more-btn"
-                        onClick={() => loadTransactions(false)}
-                        disabled={loadingTransactions}
-                      >
-                        {loadingTransactions ? "Loading..." : "Load More"}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
+                        );
+                      })}
+                      {hasMoreTransactions && (
+                        <button
+                          type="button"
+                          className="wallet-btn secondary load-more-btn"
+                          onClick={() => loadTransactions(false)}
+                          disabled={loadingTransactions}
+                        >
+                          {loadingTransactions ? "Loading..." : "Load More"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
 
@@ -2931,7 +3093,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               <div className="wallet-add-options">
                 <button
                   type="button"
-                  className="wallet-btn secondary"
+                  className="wallet-btn-small wallet-history-retry"
                   onClick={() => setView("backup")}
                 >
                   Manage Backups
@@ -3309,7 +3471,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             />
             <div className="wallet-actions">
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => {
                   setView("spark-options");
                   setError(null);
@@ -3463,7 +3625,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
             <div className="wallet-actions">
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => {
                   handleBack();
                   setNwcUriInput("");
@@ -3505,7 +3667,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 <h3>Spark Wallet</h3>
                 <div className="backup-actions-column">
                   <button
-                    className="wallet-btn secondary"
+                    className="wallet-btn-small wallet-history-retry"
                     onClick={handleViewMnemonic}
                     disabled={loading}
                   >
@@ -3513,7 +3675,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   </button>
                   <div className="backup-actions">
                     <button
-                      className="wallet-btn secondary"
+                      className="wallet-btn-small wallet-history-retry"
                       onClick={handleBackupSpark}
                       disabled={loading}
                     >
@@ -3544,7 +3706,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 )}
                 <div className="backup-actions-column">
                   <button
-                    className="wallet-btn secondary"
+                    className="wallet-btn-small wallet-history-retry"
                     onClick={handleViewNwcUri}
                     disabled={loading}
                   >
@@ -3552,7 +3714,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   </button>
                   <div className="backup-actions">
                     <button
-                      className="wallet-btn secondary"
+                      className="wallet-btn-small wallet-history-retry"
                       onClick={handleBackupNwc}
                       disabled={loading}
                     >
@@ -3587,7 +3749,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                     wallet backup from Nostr relays:
                   </p>
                   <button
-                    className="wallet-btn secondary"
+                    className="wallet-btn-small wallet-history-retry"
                     onClick={() => {
                       setError(null);
                       setBackupStatus(null);
@@ -3771,7 +3933,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             </p>
             <div className="wallet-actions" style={{ marginTop: "16px" }}>
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => setBackupToDelete(null)}
                 disabled={loading}
               >
@@ -3812,7 +3974,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               style={{ marginTop: "12px" }}
             >
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={handleCopyNwcUri}
               >
                 {nwcUriCopied ? "Copied!" : "Copy URI"}
@@ -3897,7 +4059,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             </p>
             <div className="wallet-actions" style={{ marginTop: "16px" }}>
               <button
-                className="wallet-btn secondary"
+                className="wallet-btn-small wallet-history-retry"
                 onClick={() => setLnAddressToDelete(false)}
                 disabled={loading}
               >
