@@ -18,7 +18,7 @@ import {
   applyMuteList,
   heldListEntries,
 } from "../stores/moderationStore";
-import { nextCreatedAt, nextFollowTags, nextMuteLists, readLooksSafe } from "../utils/listEdits";
+import { nextCreatedAt, nextFollowTags, nextMuteLists, nextMuteReason, readLooksSafe } from "../utils/listEdits";
 
 interface OwnList {
   tags: string[][];
@@ -115,27 +115,52 @@ async function readPrivate(me: string, content: string): Promise<{ tags: string[
   throw new Error("Couldn't read your private mutes, so nothing was changed.");
 }
 
+// Your mute list, read for an edit: fails closed rather than lose entries.
+async function readMuteList(me: string) {
+  const { list, hasProfile } = await readOwnList(me, 10000);
+  const hidden = await readPrivate(me, list?.content ?? "");
+  const entries = (list?.tags.length ?? 0) + hidden.tags.length;
+  if (!readLooksSafe({ found: !!list, entries, hasProfile, heldEntries: heldListEntries(me).mutes })) {
+    throw new Error("Couldn't read your mute list, so nothing was changed.");
+  }
+  return { list, hidden };
+}
+
+function encryptPrivate(me: string, tags: string[][], scheme: Scheme): Promise<string> {
+  const plaintext = JSON.stringify(tags);
+  return scheme === "nip04" ? encryptDirectMessage(me, plaintext) : encryptMessage(me, plaintext);
+}
+
 /** Mute (privately) or unmute `target`. Resolves to whether the list changed. */
 export function setMuted(target: string, mute: boolean): Promise<boolean> {
   return serialized(async () => {
     const me = self();
     checkTarget(me, target);
-    const { list, hasProfile } = await readOwnList(me, 10000);
-    const hidden = await readPrivate(me, list?.content ?? "");
-    const entries = (list?.tags.length ?? 0) + hidden.tags.length;
-    if (!readLooksSafe({ found: !!list, entries, hasProfile, heldEntries: heldListEntries(me).mutes })) {
-      throw new Error("Couldn't read your mute list, so nothing was changed.");
-    }
+    const { list, hidden } = await readMuteList(me);
     const next = nextMuteLists(list?.tags ?? [], hidden.tags, target, mute);
     if (!next.changed) return false;
-    const plaintext = JSON.stringify(next.privateTags);
     const content = next.rewrite
-      ? hidden.scheme === "nip04"
-        ? await encryptDirectMessage(me, plaintext)
-        : await encryptMessage(me, plaintext)
+      ? await encryptPrivate(me, next.privateTags, hidden.scheme)
       : (list?.content ?? "");
     const event = await publishList(10000, next.publicTags, content, list);
     applyMuteList(me, event.id, next.publicTags, next.privateTags);
+    return true;
+  });
+}
+
+/** Say why `target` is muted, in the encrypted part of the list. "" clears it. */
+export function setMuteReason(target: string, reason: string): Promise<boolean> {
+  return serialized(async () => {
+    const me = self();
+    checkTarget(me, target);
+    const { list, hidden } = await readMuteList(me);
+    const next = nextMuteReason(hidden.tags, target, reason);
+    if (!next) throw new Error("Only a private mute can have a reason.");
+    if (!next.changed) return false;
+    const publicTags = list?.tags ?? [];
+    const content = await encryptPrivate(me, next.privateTags, hidden.scheme);
+    const event = await publishList(10000, publicTags, content, list);
+    applyMuteList(me, event.id, publicTags, next.privateTags);
     return true;
   });
 }

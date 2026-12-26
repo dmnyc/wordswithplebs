@@ -11,10 +11,13 @@
  */
 import { signerConfirmed } from "../nostr/signerCheck";
 import { collectMuteTags, emptyMuteSet, type MuteSet } from "../utils/mute";
+import { muteTagParts } from "../utils/muteReason";
 
 export interface ModerationState {
   pubkey: string | null;
   mute: MuteSet;
+  /** People on the private part of the list, with why ("" when not said). */
+  privateMutes: Map<string, string>;
   /** null until the follow list has loaded. */
   follows: Set<string> | null;
 }
@@ -30,9 +33,16 @@ interface StoredModeration {
 const muteOf = (s: StoredModeration | null) =>
   collectMuteTags([...(s?.publicTags ?? []), ...(s?.privateTags ?? [])], emptyMuteSet());
 
+const reasonsOf = (privateTags: string[][] = []) =>
+  new Map(
+    privateTags
+      .filter((t) => t[0] === "p" && t[1])
+      .map((t): [string, string] => [t[1], muteTagParts(t).reason]),
+  );
+
 const STORAGE_PREFIX = "wwz_moderation_v2_";
 
-let state: ModerationState = { pubkey: null, mute: emptyMuteSet(), follows: null };
+let state: ModerationState = { pubkey: null, mute: emptyMuteSet(), privateMutes: new Map(), follows: null };
 const listeners = new Set<() => void>();
 let loadToken = 0;
 
@@ -76,13 +86,14 @@ export function setModeration(pubkey: string, muteTags: string[][], follows?: st
   setState({
     pubkey,
     mute: collectMuteTags(muteTags, emptyMuteSet()),
+    privateMutes: reasonsOf(muteTags),
     follows: follows ? new Set(follows) : null,
   });
 }
 
 export function clearModeration(): void {
   loadToken++;
-  setState({ pubkey: null, mute: emptyMuteSet(), follows: null });
+  setState({ pubkey: null, mute: emptyMuteSet(), privateMutes: new Map(), follows: null });
 }
 
 /** Load both lists for the signed-in user: the cached copy at once, then relays. */
@@ -92,6 +103,7 @@ export async function loadModeration(pubkey: string): Promise<void> {
   setState({
     pubkey,
     mute: muteOf(stored),
+    privateMutes: reasonsOf(stored?.privateTags),
     follows: stored?.follows ? new Set(stored.follows) : null,
   });
 
@@ -139,6 +151,7 @@ export async function loadModeration(pubkey: string): Promise<void> {
   setState({
     pubkey,
     mute: muteOf(next),
+    privateMutes: reasonsOf(next.privateTags),
     follows: next.follows ? new Set(next.follows) : null,
   });
 }
@@ -159,7 +172,12 @@ function applyStored(pubkey: string, update: (s: StoredModeration) => StoredMode
   const next = update({ publicTags: [], privateTags: [], ...readStored(pubkey) });
   writeStored(pubkey, next);
   if (state.pubkey === pubkey) {
-    setState({ pubkey, mute: muteOf(next), follows: next.follows ? new Set(next.follows) : null });
+    setState({
+      pubkey,
+      mute: muteOf(next),
+      privateMutes: reasonsOf(next.privateTags),
+      follows: next.follows ? new Set(next.follows) : null,
+    });
   }
 }
 
