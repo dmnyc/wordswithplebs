@@ -1,6 +1,7 @@
 /**
- * Pictures added to a reply but not posted yet. Nothing uploads until Post,
- * so a picture you remove or never send leaves no file on a server. They're
+ * Pictures added to a reply but not posted yet. Nothing uploads until Post
+ * (or its own upload button), so a picture you remove or never send leaves no
+ * file on a server. They're
  * kept per draft for this visit, so closing the thread or answering someone
  * else doesn't lose them; a reload does.
  */
@@ -12,6 +13,8 @@ export const ALT_MAX = 2000;
 export interface StagedImage {
   id: string;
   blob: Blob;
+  /** The file's name, shown in the list of attachments. */
+  name: string;
   /** Object URL for the thumbnail. */
   preview: string;
   width: number;
@@ -19,6 +22,8 @@ export interface StagedImage {
   alt: string;
   /** Set once uploaded, so trying a failed post again doesn't upload twice. */
   uploaded?: Omit<MediaAttachment, "alt">;
+  /** Going up now, from its own button or from Post. */
+  uploading?: boolean;
 }
 
 const NONE: StagedImage[] = [];
@@ -42,7 +47,7 @@ export const getStagedImages = (key: string): StagedImage[] => staged.get(key) ?
 /** Adds a picture, or returns false when the draft already has the most allowed. */
 export function stageImage(
   key: string,
-  image: { blob: Blob; width: number; height: number },
+  image: { blob: Blob; name: string; width: number; height: number },
 ): boolean {
   const images = getStagedImages(key);
   if (images.length >= MAX_IMAGES) return false;
@@ -54,7 +59,7 @@ export function stageImage(
 export function updateStagedImage(
   key: string,
   id: string,
-  change: Partial<Pick<StagedImage, "alt" | "uploaded">>,
+  change: Partial<Pick<StagedImage, "alt" | "uploaded" | "uploading">>,
 ): void {
   set(key, getStagedImages(key).map((i) => (i.id === id ? { ...i, ...change } : i)));
 }

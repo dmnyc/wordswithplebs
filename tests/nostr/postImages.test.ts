@@ -14,14 +14,14 @@ vi.mock("../../src/nostr/client", () => ({
 }));
 
 import { getStagedImages, removeStagedImages, stageImage, updateStagedImage, withImageLinks, cleanAlt } from "../../src/composer/stagedImages";
-import { serversFromList, uploadStagedImages, withImageExtension } from "../../src/nostr/postImages";
+import { serversFromList, uploadStagedImage, uploadStagedImages, withImageExtension } from "../../src/nostr/postImages";
 import { imetaTag } from "../../src/nostr/moveCardPost";
 import { imageAlts } from "../../src/utils/noteContent";
 import { parentOf } from "../../src/nostr/threadReply";
 
 const fetchMock = vi.fn();
 let uploads: string[] = [];
-const picture = (body = "gif") => ({ blob: new Blob([body], { type: "image/gif" }), width: 320, height: 240 });
+const picture = (body = "gif") => ({ blob: new Blob([body], { type: "image/gif" }), name: "spock.gif", width: 320, height: 240 });
 let player = 0;
 
 beforeEach(() => {
@@ -79,6 +79,39 @@ describe("images in a reply", () => {
     expect(getStagedImages("d")).toHaveLength(2);
     expect(await uploadStagedImages("d")).toHaveLength(2);
     expect(calls).toBe(3);
+  });
+
+  it("uploads one picture early, and Post uses that link", async () => {
+    stageImage("d", picture("one"));
+    stageImage("d", picture("two"));
+    const [first] = getStagedImages("d");
+    await uploadStagedImage("d", first.id);
+    const [now, later] = getStagedImages("d");
+    expect(now.uploaded?.url).toMatch(/\.gif$/);
+    expect(now.uploading).toBe(false);
+    expect(later.uploaded).toBeUndefined();
+    const media = await uploadStagedImages("d");
+    expect(media[0].url).toBe(now.uploaded?.url);
+    expect(uploads).toHaveLength(2);
+  });
+
+  it("waits for an early upload still under way instead of sending it twice", async () => {
+    stageImage("d", picture());
+    const early = uploadStagedImage("d", getStagedImages("d")[0].id);
+    expect(getStagedImages("d")[0].uploading).toBe(true);
+    const [media] = await Promise.all([uploadStagedImages("d"), early]);
+    expect(media).toHaveLength(1);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("keeps a picture whose early upload failed, ready to try again", async () => {
+    stageImage("d", picture());
+    const { id } = getStagedImages("d")[0];
+    fetchMock.mockImplementationOnce(async () => new Response("", { status: 500 }));
+    await expect(uploadStagedImage("d", id)).rejects.toThrow("Upload failed: 500");
+    expect(getStagedImages("d")[0]).toMatchObject({ id, uploading: false });
+    await uploadStagedImage("d", id);
+    expect(getStagedImages("d")[0].uploaded).toBeDefined();
   });
 
   it("allows four pictures and keeps each draft's own", () => {
