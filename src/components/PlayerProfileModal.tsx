@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { TbCheck, TbCopy, TbUserCheck, TbUserPlus, TbVolume, TbVolumeOff } from "react-icons/tb";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
 import Modal from "./Modal";
+import MuteReason from "./MuteReason";
 import ProfileZapModal from "./ProfileZapModal";
 import UserAvatar from "./UserAvatar";
 import { nostrClientById, profileLinkIn } from "../utils/nostrClients";
@@ -39,12 +40,18 @@ export function PlayerProfileModal({
   const myPubkey = getCurrentUser()?.pubkey;
   const isAnonymous = useIsAnonymous(myPubkey);
   const isSelf = !myPubkey || myPubkey.toLowerCase() === pubkey.toLowerCase();
-  const { follows, mute } = useSyncExternalStore(subscribeToModeration, getModeration);
+  const { follows, mute, privateMutes } = useSyncExternalStore(subscribeToModeration, getModeration);
   // null: your follow list hasn't loaded, so Follow can't say which it is yet.
   const following = follows ? follows.has(pubkey) : null;
   const muted = mute.pubkeys.has(pubkey);
-  const [busy, setBusy] = useState<"follow" | "mute" | "zap" | null>(null);
+  const [busy, setBusy] = useState<"follow" | "mute" | "reason" | "zap" | null>(null);
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+
+  // Undefined unless they're muted privately, the only mute that has a reason.
+  const muteReason = privateMutes.get(pubkey);
+  const [askingWhy, setAskingWhy] = useState(false);
+  // The mute being written: a reason picked meanwhile waits for it.
+  const muteWrite = useRef<Promise<boolean>>(Promise.resolve(true));
 
   // Follow and mute are loaded lazily: they pull in the signer and relays.
   const toggleFollow = async () => {
@@ -62,25 +69,62 @@ export function PlayerProfileModal({
     }
   };
 
-  const toggleMute = async () => {
-    if (busy) return;
+  // Resolves to whether they're now muted privately.
+  const writeMute = async (): Promise<boolean> => {
     setBusy("mute");
     setStatus(null);
     try {
       const { setMuted } = await import("../nostr/listEdits");
       const changed = await setMuted(pubkey, !muted);
+      if (!muted && !changed) setAskingWhy(false);
       setStatus({
         text: !muted
-          ? "Muted privately. Only you can see who's on your mute list."
+          ? changed
+            ? "Muted privately. Only you can see who's on your mute list."
+            : "They were already on your mute list."
           : changed
             ? "Unmuted."
             : "They weren't on your mute list.",
       });
+      return !muted && changed;
     } catch (err) {
+      setAskingWhy(false);
       setStatus({ text: err instanceof Error ? err.message : "Couldn't update your mute list.", error: true });
+      return false;
     } finally {
       setBusy(null);
     }
+  };
+
+  // The question opens on the tap, while the mute itself is still being written.
+  const toggleMute = () => {
+    if (busy) return;
+    setAskingWhy(!muted);
+    muteWrite.current = writeMute();
+  };
+
+  const saveReason = async (reason: string) => {
+    setAskingWhy(false);
+    // Not muted after all: the mute has already said why.
+    if (!(await muteWrite.current)) return;
+    setBusy("reason");
+    setStatus({ text: "Saving…" });
+    try {
+      const { setMuteReason } = await import("../nostr/listEdits");
+      await setMuteReason(pubkey, reason);
+      setStatus({ text: reason ? "Reason saved." : "Reason removed." });
+    } catch (err) {
+      setStatus({ text: err instanceof Error ? err.message : "Couldn't save the reason.", error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const editReason = () => {
+    // They're muted already, so there's no mute to wait for.
+    muteWrite.current = Promise.resolve(true);
+    setStatus(null);
+    setAskingWhy(true);
   };
 
   const sendZap = (amount: number, message: string) => {
@@ -283,6 +327,16 @@ export function PlayerProfileModal({
             <p className={`player-profile-status${status.error ? " error" : ""}`} role="status">
               {status.text}
             </p>
+          )}
+          {!isSelf && (askingWhy || muteReason !== undefined) && (
+            <MuteReason
+              reason={muteReason ?? ""}
+              asking={askingWhy}
+              disabled={busy !== null}
+              onAsk={editReason}
+              onPick={saveReason}
+              onClose={() => setAskingWhy(false)}
+            />
           )}
           {profileUrl && (
             <a
