@@ -3,6 +3,7 @@
  * 10000): what the new tags are, and whether a read is safe to build on.
  * The relay side is in nostr/listEdits.ts.
  */
+import { cleanMuteReason, muteTagParts, withMuteReason } from "./muteReason";
 
 const isPerson = (t: string[], pubkey: string) =>
   t[0] === "p" && (t[1] ?? "").toLowerCase() === pubkey;
@@ -49,6 +50,26 @@ export function nextMuteLists(
     privateTags: inPrivate ? privateTags.filter((t) => !isPerson(t, target)) : privateTags,
     changed: inPublic || inPrivate,
     rewrite: inPrivate,
+  };
+}
+
+/**
+ * The private entries with `target`'s reason changed ("" takes it out), or
+ * null when they aren't muted privately: a public entry never gets a reason.
+ */
+export function nextMuteReason(
+  privateTags: string[][],
+  target: string,
+  reason: string,
+): { privateTags: string[][]; changed: boolean } | null {
+  const at = privateTags.findIndex((t) => isPerson(t, target));
+  if (at < 0) return null;
+  if (muteTagParts(privateTags[at]).reason === cleanMuteReason(reason)) {
+    return { privateTags, changed: false };
+  }
+  return {
+    privateTags: privateTags.map((t, i) => (i === at ? withMuteReason(t, reason) : [...t])),
+    changed: true,
   };
 }
 
