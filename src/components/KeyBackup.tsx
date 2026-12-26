@@ -1,10 +1,12 @@
 /**
  * Saving a secret key: a printable sheet, the key itself, or an encrypted
- * sheet, then a checkbox to confirm. Used when creating an account and when
- * keeping an anonymous one. The state lives in `useKeyBackup` so it survives
+ * sheet, then a checkbox to confirm. Used when creating an account, when
+ * keeping an anonymous one, and to back up an existing one, which can also be
+ * shown as a QR code to scan on another device. The state lives in `useKeyBackup` so it survives
  * moving between steps.
  */
 import { useCallback, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { encryptToNcryptsec } from "../nostr/keys";
 import { copySecret } from "../utils/secretClipboard";
 import "./LoginScreen.css";
@@ -17,6 +19,7 @@ export interface BackupKeys {
 
 export function useKeyBackup(keys: BackupKeys | null, name: string) {
   const [showKey, setShowKey] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [saved, setSaved] = useState<{
     sheet?: boolean;
     copy?: boolean;
@@ -33,6 +36,7 @@ export function useKeyBackup(keys: BackupKeys | null, name: string) {
 
   const reset = useCallback(() => {
     setShowKey(false);
+    setShowQr(false);
     setSaved({});
     setChecked(false);
     setPassword("");
@@ -114,6 +118,8 @@ export function useKeyBackup(keys: BackupKeys | null, name: string) {
     reset,
     showKey,
     setShowKey,
+    showQr,
+    setShowQr,
     saved,
     anySaved,
     checked,
@@ -134,7 +140,14 @@ export function useKeyBackup(keys: BackupKeys | null, name: string) {
   };
 }
 
-export function KeyBackup({ backup: b }: { backup: ReturnType<typeof useKeyBackup> }) {
+export function KeyBackup({
+  backup: b,
+  existing = false,
+}: {
+  backup: ReturnType<typeof useKeyBackup>;
+  /** An account already in use: offers the QR code and skips the checkbox. */
+  existing?: boolean;
+}) {
   if (!b.keys) return null;
   return (
     <>
@@ -182,6 +195,39 @@ export function KeyBackup({ backup: b }: { backup: ReturnType<typeof useKeyBacku
             : "Paste it into a password manager. Never send it by email or chat."}
         </p>
       </div>
+
+      {existing && (
+        <div className="login-key-section">
+          <div className="login-key-label">
+            <span>Or scan it with another device</span>
+            <button
+              type="button"
+              className="login-key-toggle"
+              onClick={() => b.setShowQr(!b.showQr)}
+            >
+              {b.showQr ? "Hide" : "Show QR code"}
+            </button>
+          </div>
+          {b.showQr && (
+            <div className="login-key-qr">
+              <QRCodeSVG
+                value={b.keys.nsec}
+                size={208}
+                bgColor="#ffffff"
+                fgColor="#000000"
+                level="M"
+                marginSize={2}
+                title="Your secret key as a QR code"
+              />
+            </div>
+          )}
+          <p className="login-backup-caption">
+            {b.showQr
+              ? "On the other device, choose Sign in with key or backup, then Scan QR code. Hide this when you're done."
+              : "This is your secret key. Make sure no one else can see your screen."}
+          </p>
+        </div>
+      )}
 
       <details className="login-advanced" open={b.encryptedOpen}>
         <summary
@@ -246,17 +292,19 @@ export function KeyBackup({ backup: b }: { backup: ReturnType<typeof useKeyBacku
         )}
       </details>
 
-      <label
-        className={`login-check${b.anySaved ? "" : " disabled"}`}
-      >
-        <input
-          type="checkbox"
-          checked={b.checked}
-          disabled={!b.anySaved}
-          onChange={(e) => b.setChecked(e.target.checked)}
-        />
-        <span>I saved my key somewhere safe</span>
-      </label>
+      {!existing && (
+        <label
+          className={`login-check${b.anySaved ? "" : " disabled"}`}
+        >
+          <input
+            type="checkbox"
+            checked={b.checked}
+            disabled={!b.anySaved}
+            onChange={(e) => b.setChecked(e.target.checked)}
+          />
+          <span>I saved my key somewhere safe</span>
+        </label>
+      )}
     </>
   );
 }

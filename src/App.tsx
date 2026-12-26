@@ -25,6 +25,7 @@ import {
 } from "./stores/userGamesStore";
 import { clearGamestrCache } from "./nostr/gamestr";
 import { getZapAnimationEnabled } from "./settings/appSettings";
+import { getSignerDisplayLabel } from "./utils/signerEnvironment";
 import { publishAnonymousAccount } from "./nostr/anonymousAccount";
 import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
 import { otherPlayer } from "./utils/otherPlayer";
@@ -44,6 +45,7 @@ function zapAnimationAllowed(): boolean {
 // Rarely opened, heavy panels load on first use instead of with the app.
 const WalletSettings = lazy(() => import("./components/WalletSettings"));
 const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
+const KeyBackupModal = lazy(() => import("./components/KeyBackupModal"));
 const KeepAccountModal = lazy(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.KeepAccountModal })),
 );
@@ -148,6 +150,8 @@ function App() {
     user && deviceAnonymousAccount?.pubkey === user.pubkey ? deviceAnonymousAccount : null;
   const isAnonymous = Boolean(anonymousAccount);
   const [anonymousDialog, setAnonymousDialog] = useState<"keep" | "leave" | null>(null);
+  const [showKeyBackup, setShowKeyBackup] = useState(false);
+  const handleBackUpKey = useCallback(() => setShowKeyBackup(true), []);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
 
   // Usually published before sign-in; this covers starting offline.
@@ -688,6 +692,7 @@ function App() {
             onDisconnect={handleDisconnectClick}
             anonymousName={anonymousAccount?.name}
             onKeepAccount={handleKeepAccount}
+            onBackUpKey={handleBackUpKey}
             onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             walletConnected={walletReady}
             walletBalance={walletState.balance}
@@ -726,6 +731,7 @@ function App() {
             onDisconnect={handleDisconnectClick}
             anonymousName={anonymousAccount?.name}
             onKeepAccount={handleKeepAccount}
+            onBackUpKey={handleBackUpKey}
             onBackToLobby={handleBackToLobby}
             onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             collapsible
@@ -782,6 +788,14 @@ function App() {
           <ProfileSettings
             onClose={handleCloseProfileSettings}
             onToast={showToast}
+          />
+        )}
+
+        {showKeyBackup && user && (
+          <KeyBackupModal
+            pubkey={user.pubkey}
+            signerName={getSignerDisplayLabel(authMethod)}
+            onClose={() => setShowKeyBackup(false)}
           />
         )}
 

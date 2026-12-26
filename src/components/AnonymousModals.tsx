@@ -217,8 +217,8 @@ export function LeaveAnonymousModal({
       }
     >
       <p className="anon-modal-text">
-        <strong>{account.name}</strong> exists only in this browser. If you
-        leave, its key is deleted and you can&apos;t sign in to it again.
+        If you leave, the key for <strong>{account.name}</strong> is deleted
+        from this browser. Without a backup, you can&apos;t sign in to it again.
       </p>
       {failed > 0 ? (
         <p className="anon-modal-text error" role="alert">

@@ -2,15 +2,12 @@ import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { NDKPrivateKeySigner, type NDKUser } from "@nostr-dev-kit/ndk";
 import { QRCodeSVG } from "qrcode.react";
 import {
-  classifyPrivateKeyInput,
-  decodePrivateKeyInput,
-} from "../nostr/keys";
-import {
   publishNewAccountProfile,
   publishNip65RelayList,
 } from "../nostr/client";
 import {
   ANONYMOUS_ABOUT,
+  adoptIfAnonymous,
   createAnonymousAccount,
   publishAnonymousAccount,
   randomAnonymousName,
@@ -34,10 +31,9 @@ import {
 } from "./icons/LoginIcons";
 import { ZTileLoader } from "./ZTileLoader";
 import { APP_VERSION } from "../version";
-import { secretFromFile } from "../utils/keyScan";
 import { detectSignerEnvironment } from "../utils/signerEnvironment";
-import KeyScanner from "./KeyScanner";
 import KeyBackup, { useKeyBackup, type BackupKeys } from "./KeyBackup";
+import KeyImport from "./KeyImport";
 import "./LoginScreen.css";
 
 /** "← Back" label used by every step that returns to the previous screen. */
@@ -140,15 +136,6 @@ export function LoginScreen({
   const [anonymousName, setAnonymousName] = useState("");
   const [anonymousError, setAnonymousError] = useState<string | null>(null);
   const [startingAnonymous, setStartingAnonymous] = useState(false);
-  const [nsecInput, setNsecInput] = useState("");
-  const [ncryptPassword, setNcryptPassword] = useState("");
-  const [isDecrypting, setIsDecrypting] = useState(false);
-  const [nsecError, setNsecError] = useState<string | null>(null);
-  // Reading a key off a backup sheet: camera, photo, or the PDF itself.
-  const [scanningKey, setScanningKey] = useState(false);
-  const [readingKeyFile, setReadingKeyFile] = useState(false);
-  const [keyFromSheet, setKeyFromSheet] = useState(false);
-  const keyFileRef = useRef<HTMLInputElement>(null);
   const [nip46Waiting, setNip46Waiting] = useState(false);
   const [nip46Timeout, setNip46Timeout] = useState(40);
   const [copied, setCopied] = useState<string | null>(null);
@@ -162,7 +149,6 @@ export function LoginScreen({
   const [showOtherSignInOptions, setShowOtherSignInOptions] = useState(false);
   const [keySignInOpen, setKeySignInOpen] = useState(false);
 
-  const privateKeyKind = classifyPrivateKeyInput(nsecInput);
   const starterPoolOrder = useMemo(
     () => (generatedKeys ? starterPoolOrderedFor(generatedKeys.pubkey) : []),
     [generatedKeys],
@@ -253,65 +239,17 @@ export function LoginScreen({
     setView("create-profile");
   }, [generateKeypair, resetBackup]);
 
-  const handleKeyFound = useCallback((key: string) => {
-    setNsecInput(key);
-    setNcryptPassword("");
-    setNsecError(null);
-    setScanningKey(false);
-    setKeyFromSheet(true);
-  }, []);
-
-  const handleKeyFile = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = ""; // so the same file can be picked again after a failure
-      if (!file) return;
-      setNsecError(null);
-      setReadingKeyFile(true);
-      try {
-        handleKeyFound(await secretFromFile(file));
-      } catch (err) {
-        setNsecError(
-          err instanceof Error ? err.message : "Couldn't read a key from that file.",
-        );
-      } finally {
-        setReadingKeyFile(false);
-      }
-    },
-    [handleKeyFound],
-  );
-
-  const handleNsecLogin = useCallback(async () => {
-    const trimmed = nsecInput.trim();
-    if (!trimmed) return;
-    setNsecError(null);
-
-    const kind = classifyPrivateKeyInput(trimmed);
-    if (kind === "ncryptsec" && !ncryptPassword) {
-      setNsecError("Please enter the password for your ncryptsec key.");
-      return;
-    }
-
-    try {
-      if (kind === "ncryptsec") {
-        setIsDecrypting(true);
-        // Yield a frame so "Unlocking..." renders before synchronous scrypt runs
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-
-      const { secretKeyHex } = decodePrivateKeyInput(trimmed, ncryptPassword);
-      setIsDecrypting(false);
+  const handleKeySignIn = useCallback(
+    async (secretKeyHex: string) => {
       await connectWithPrivateKey(secretKeyHex);
-      onConnected();
-    } catch (err) {
-      setIsDecrypting(false);
-      setNsecError(
-        err instanceof Error
-          ? err.message
-          : "Invalid private key. Please check and try again.",
+      // An anonymous account recovered from its backup is still anonymous.
+      void adoptIfAnonymous(secretKeyHex).catch((err) =>
+        console.warn("[Login] couldn't check for an anonymous account:", err),
       );
-    }
-  }, [nsecInput, ncryptPassword, connectWithPrivateKey, onConnected]);
+      onConnected();
+    },
+    [connectWithPrivateKey, onConnected],
+  );
 
   const handleToggleStarterRelay = useCallback((url: string) => {
     setRelayPublishError(null);
@@ -488,10 +426,6 @@ export function LoginScreen({
     setIsPublishingRelays(false);
     setRelayPublishError(null);
     setBunkerUri("");
-    setNsecInput("");
-    setNcryptPassword("");
-    setIsDecrypting(false);
-    setNsecError(null);
     setKeySignInOpen(false);
     setNip46Waiting(false);
     setNostrConnectUri(null);
@@ -641,136 +575,28 @@ export function LoginScreen({
       <summary
         onClick={(e) => {
           e.preventDefault();
-          setKeySignInOpen((prev) => {
-            const next = !prev;
-            if (!next) {
-              setNsecError(null);
-              setScanningKey(false);
-            }
-            return next;
-          });
+          setKeySignInOpen((prev) => !prev);
         }}
       >
         <span className="login-key-signin-icon" aria-hidden="true">
           <KeyIcon />
         </span>
-        Sign in with key
+        Sign in with key or backup
       </summary>
 
       {keySignInOpen && (
         <>
-          {nsecError && <div className="login-error">{nsecError}</div>}
-
-          <input
-            type={privateKeyKind === "ncryptsec" ? "text" : "password"}
-            className="login-input"
-            placeholder="nsec1... or ncryptsec1..."
-            aria-label="Your secret key"
-            value={nsecInput}
-            onChange={(e) => {
-              setNsecInput(e.target.value);
-              setNsecError(null);
-              setKeyFromSheet(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && privateKeyKind === "nsec") {
-                handleNsecLogin();
-              }
-            }}
-            autoComplete="off"
-            spellCheck={false}
+          <KeyImport
+            submitLabel="Sign in"
+            busyLabel="Connecting..."
+            busy={isConnecting}
+            onKey={handleKeySignIn}
           />
 
-          {scanningKey ? (
-            <KeyScanner
-              onFound={handleKeyFound}
-              onCancel={() => setScanningKey(false)}
-            />
-          ) : (
-            <div className="login-scan-row">
-              <button
-                type="button"
-                className="login-scan-btn"
-                onClick={() => {
-                  setNsecError(null);
-                  setScanningKey(true);
-                }}
-                disabled={isDecrypting || isConnecting}
-              >
-                <CameraIcon />
-                Scan QR code
-              </button>
-              <button
-                type="button"
-                className="login-scan-btn"
-                onClick={() => keyFileRef.current?.click()}
-                disabled={readingKeyFile || isDecrypting || isConnecting}
-              >
-                <ClipboardIcon />
-                {readingKeyFile ? "Reading..." : "Choose file"}
-              </button>
-              <input
-                ref={keyFileRef}
-                type="file"
-                accept="image/*,application/pdf,.pdf"
-                hidden
-                onChange={handleKeyFile}
-              />
-            </div>
-          )}
-
-          {keyFromSheet && privateKeyKind === "nsec" && (
-            <div className="login-encrypted-note">
-              Key found on your backup sheet. Tap Sign in.
-            </div>
-          )}
-
-          {privateKeyKind === "ncryptsec" && (
-            <>
-              <div className="login-encrypted-note">
-                Encrypted key (<span className="login-nowrap">NIP-49</span>)
-                detected. Enter its password to unlock it.
-              </div>
-              <input
-                type="password"
-                className="login-input"
-                placeholder="Password"
-                value={ncryptPassword}
-                onChange={(e) => {
-                  setNcryptPassword(e.target.value);
-                  setNsecError(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && ncryptPassword) {
-                    handleNsecLogin();
-                  }
-                }}
-                autoFocus
-              />
-            </>
-          )}
-
-          <button
-            className="login-btn login-btn-full"
-            onClick={handleNsecLogin}
-            disabled={
-              !nsecInput.trim() ||
-              (privateKeyKind === "ncryptsec" && !ncryptPassword) ||
-              isDecrypting ||
-              isConnecting
-            }
-          >
-            {isDecrypting
-              ? "Unlocking..."
-              : isConnecting
-                ? "Connecting..."
-                : "Sign in"}
-          </button>
-
           <p className="login-hint">
-            Paste the key from your backup sheet: an <code>nsec</code>, or an{" "}
-            <code>ncryptsec</code> and its password. It stays on this device and
-            is never sent to a server. A signer app or extension keeps it safer.
+            Scan your backup sheet, choose a photo or PDF of it, or paste its
+            key. It stays on this device and is never sent to a server. A signer
+            app or extension keeps it safer.
           </p>
         </>
       )}
